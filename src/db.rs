@@ -74,6 +74,7 @@ impl Database {
                 base_url TEXT NOT NULL DEFAULT 'https://qlgg.hactech.edu.vn:8443',
                 username TEXT NOT NULL DEFAULT '',
                 password_enc TEXT NOT NULL DEFAULT '',
+                auth_token_enc TEXT NOT NULL DEFAULT '',
                 remember_password INTEGER NOT NULL DEFAULT 1,
                 qlgg_user_id INTEGER NOT NULL DEFAULT 0,
                 full_name TEXT NOT NULL DEFAULT '',
@@ -276,6 +277,11 @@ impl Database {
             );
             "#,
         )?;
+        // Migration an toàn cho DB cũ chưa có cột auth_token_enc
+        let _ = conn.execute(
+            "ALTER TABLE account_config ADD COLUMN auth_token_enc TEXT NOT NULL DEFAULT ''",
+            [],
+        );
         Ok(())
     }
 
@@ -286,26 +292,28 @@ impl Database {
     pub fn get_account(&self) -> Result<AccountConfig> {
         let conn = self.conn.lock().unwrap();
         let acc = conn.query_row(
-            "SELECT base_url, username, password_enc, remember_password, qlgg_user_id, full_name, role_key, phone,
+            "SELECT base_url, username, password_enc, COALESCE(auth_token_enc, ''), remember_password, qlgg_user_id, full_name, role_key, phone,
                     selected_semester_id, selected_semester_name, last_sync_at, last_sync_status, last_sync_message
              FROM account_config WHERE id = 1",
             [],
             |row| {
                 let enc: String = row.get(2)?;
+                let tok_enc: String = row.get(3)?;
                 Ok(AccountConfig {
                     base_url: row.get(0)?,
                     username: row.get(1)?,
                     password: decode_secret(&enc),
-                    remember_password: row.get::<_, i32>(3)? != 0,
-                    qlgg_user_id: row.get(4)?,
-                    full_name: row.get(5)?,
-                    role_key: row.get(6)?,
-                    phone: row.get(7)?,
-                    selected_semester_id: row.get(8)?,
-                    selected_semester_name: row.get(9)?,
-                    last_sync_at: row.get(10)?,
-                    last_sync_status: row.get(11)?,
-                    last_sync_message: row.get(12)?,
+                    auth_token: decode_secret(&tok_enc),
+                    remember_password: row.get::<_, i32>(4)? != 0,
+                    qlgg_user_id: row.get(5)?,
+                    full_name: row.get(6)?,
+                    role_key: row.get(7)?,
+                    phone: row.get(8)?,
+                    selected_semester_id: row.get(9)?,
+                    selected_semester_name: row.get(10)?,
+                    last_sync_at: row.get(11)?,
+                    last_sync_status: row.get(12)?,
+                    last_sync_message: row.get(13)?,
                 })
             },
         )?;
@@ -338,17 +346,23 @@ impl Database {
         } else {
             String::new()
         };
+        let tok_enc = if acc.remember_password {
+            encode_secret(&acc.auth_token)
+        } else {
+            String::new()
+        };
         conn.execute(
             "UPDATE account_config SET
-                base_url = ?1, username = ?2, password_enc = ?3, remember_password = ?4,
-                qlgg_user_id = ?5, full_name = ?6, role_key = ?7, phone = ?8,
-                selected_semester_id = ?9, selected_semester_name = ?10,
-                last_sync_at = ?11, last_sync_status = ?12, last_sync_message = ?13
+                base_url = ?1, username = ?2, password_enc = ?3, auth_token_enc = ?4, remember_password = ?5,
+                qlgg_user_id = ?6, full_name = ?7, role_key = ?8, phone = ?9,
+                selected_semester_id = ?10, selected_semester_name = ?11,
+                last_sync_at = ?12, last_sync_status = ?13, last_sync_message = ?14
              WHERE id = 1",
             params![
                 acc.base_url,
                 acc.username,
                 pw_enc,
+                tok_enc,
                 if acc.remember_password { 1 } else { 0 },
                 acc.qlgg_user_id,
                 acc.full_name,
@@ -372,7 +386,7 @@ impl Database {
              DELETE FROM attendance_lines;
              DELETE FROM subject_stats;
              DELETE FROM student_scores;
-             UPDATE account_config SET username='', password_enc='', qlgg_user_id=0, full_name='', role_key='',
+             UPDATE account_config SET username='', password_enc='', auth_token_enc='', qlgg_user_id=0, full_name='', role_key='',
                 last_sync_at='', last_sync_status='draft', last_sync_message='' WHERE id=1;",
         )?;
         Ok(())

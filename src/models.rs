@@ -10,6 +10,8 @@ pub struct AccountConfig {
     pub username: String,
     #[serde(skip_serializing)]
     pub password: String,
+    #[serde(skip_serializing)]
+    pub auth_token: String,
     pub remember_password: bool,
     pub qlgg_user_id: i64,
     pub full_name: String,

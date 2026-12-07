@@ -1,6 +1,6 @@
 use anyhow::{anyhow, Context, Result};
 use chrono::{DateTime, Datelike, FixedOffset, NaiveDate, Utc};
-use reqwest::header::{HeaderMap, HeaderValue, ACCEPT, AUTHORIZATION};
+use reqwest::header::{HeaderMap, HeaderValue, ACCEPT, AUTHORIZATION, COOKIE};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
@@ -51,6 +51,10 @@ fn build_client(token: Option<&str>) -> Result<reqwest::Client> {
             AUTHORIZATION,
             HeaderValue::from_str(&val).context("Token không hợp lệ")?,
         );
+        let cookie_val = format!("token={}", tk);
+        if let Ok(cv) = HeaderValue::from_str(&cookie_val) {
+            headers.insert(COOKIE, cv);
+        }
     }
     let client = reqwest::Client::builder()
         .danger_accept_invalid_certs(true)
@@ -104,62 +108,93 @@ pub async fn sync_from_qlgg(
     base_url: &str,
     username: &str,
     password: &str,
+    saved_token: Option<&str>,
     remember_password: bool,
     requested_semester_id: Option<i64>,
     only_class_id: Option<i64>,
 ) -> Result<SyncResult> {
     let base = base_url.trim_end_matches('/');
-    if username.trim().is_empty() || password.is_empty() {
-        return Err(anyhow!("Vui lòng nhập đầy đủ Tên đăng nhập và Mật khẩu QLGG."));
+    let prev_acc = db.get_account().ok();
+
+    // 1. Thử tái sử dụng Cookie/Token đã lưu nếu cùng tài khoản & còn hạn; ngược lại đăng nhập mới
+    let mut token = String::new();
+    let mut my_uid = prev_acc.as_ref().map(|a| a.qlgg_user_id).unwrap_or(0);
+    let mut my_full_name = prev_acc.as_ref().map(|a| a.full_name.clone()).unwrap_or_default();
+    let mut my_role_key = prev_acc.as_ref().map(|a| a.role_key.clone()).unwrap_or_default();
+    let mut my_phone = prev_acc.as_ref().map(|a| a.phone.clone()).unwrap_or_default();
+
+    let can_reuse_cookie = saved_token
+        .filter(|t| !t.is_empty())
+        .is_some()
+        && prev_acc
+            .as_ref()
+            .map(|a| a.username.eq_ignore_ascii_case(username.trim()) && a.qlgg_user_id > 0)
+            .unwrap_or(false);
+
+    if can_reuse_cookie {
+        if let Some(tk) = saved_token {
+            if let Ok(test_client) = build_client(Some(tk)) {
+                let probe_url = format!("{}/api/v1/homeroom-classes/getAll", base);
+                if let Ok(resp) = test_client.get(&probe_url).query(&[("pageSize", "1")]).send().await {
+                    if resp.status().is_success() {
+                        token = tk.to_string();
+                    }
+                }
+            }
+        }
     }
 
-    // 1. Đăng nhập QLGG lấy JWT token
-    let anon_client = build_client(None)?;
-    let login_url = format!("{}/api/v1/login", base);
-    let login_resp = anon_client
-        .post(&login_url)
-        .json(&serde_json::json!({
-            "username": username.trim(),
-            "password": password,
-        }))
-        .send()
-        .await
-        .with_context(|| format!("Không thể kết nối tới cổng QLGG ({})", base))?;
-
-    if !login_resp.status().is_success() {
-        return Err(anyhow!(
-            "Cổng QLGG trả về lỗi HTTP {} khi đăng nhập.",
-            login_resp.status()
-        ));
-    }
-
-    let login_js: Value = login_resp
-        .json()
-        .await
-        .context("Phản hồi đăng nhập QLGG không phải JSON hợp lệ")?;
-
-    if val_i64(&login_js, "code") != 200 {
-        let msg = val_str(&login_js, "message");
-        return Err(anyhow!(
-            "Đăng nhập QLGG thất bại ({}): {}",
-            username,
-            if msg.is_empty() { "Sai tài khoản hoặc mật khẩu" } else { &msg }
-        ));
-    }
-
-    let data = login_js
-        .get("data")
-        .ok_or_else(|| anyhow!("Thiếu trường data trong phản hồi đăng nhập QLGG"))?;
-    let token = val_str(data, "token");
     if token.is_empty() {
-        return Err(anyhow!("Không nhận được JWT token từ QLGG."));
-    }
+        if username.trim().is_empty() || password.is_empty() {
+            return Err(anyhow!("Phiên đăng nhập đã hết hạn hoặc chưa nhập mật khẩu. Vui lòng nhập Tài khoản và Mật khẩu QLGG."));
+        }
+        let anon_client = build_client(None)?;
+        let login_url = format!("{}/api/v1/login", base);
+        let login_resp = anon_client
+            .post(&login_url)
+            .json(&serde_json::json!({
+                "username": username.trim(),
+                "password": password,
+            }))
+            .send()
+            .await
+            .with_context(|| format!("Không thể kết nối tới cổng QLGG ({})", base))?;
 
-    let user_obj = data.get("user").cloned().unwrap_or(Value::Null);
-    let my_uid = val_i64(&user_obj, "id");
-    let my_full_name = val_str(&user_obj, "name");
-    let my_role_key = val_str(&user_obj, "roleKey");
-    let my_phone = val_str(&user_obj, "phone");
+        if !login_resp.status().is_success() {
+            return Err(anyhow!(
+                "Cổng QLGG trả về lỗi HTTP {} khi đăng nhập.",
+                login_resp.status()
+            ));
+        }
+
+        let login_js: Value = login_resp
+            .json()
+            .await
+            .context("Phản hồi đăng nhập QLGG không phải JSON hợp lệ")?;
+
+        if val_i64(&login_js, "code") != 200 {
+            let msg = val_str(&login_js, "message");
+            return Err(anyhow!(
+                "Đăng nhập QLGG thất bại ({}): {}",
+                username,
+                if msg.is_empty() { "Sai tài khoản hoặc mật khẩu" } else { &msg }
+            ));
+        }
+
+        let data = login_js
+            .get("data")
+            .ok_or_else(|| anyhow!("Thiếu trường data trong phản hồi đăng nhập QLGG"))?;
+        token = val_str(data, "token");
+        if token.is_empty() {
+            return Err(anyhow!("Không nhận được JWT token từ QLGG."));
+        }
+
+        let user_obj = data.get("user").cloned().unwrap_or(Value::Null);
+        my_uid = val_i64(&user_obj, "id");
+        my_full_name = val_str(&user_obj, "name");
+        my_role_key = val_str(&user_obj, "roleKey");
+        my_phone = val_str(&user_obj, "phone");
+    }
 
     let client = build_client(Some(&token))?;
 
@@ -238,6 +273,7 @@ pub async fn sync_from_qlgg(
             base_url: base.to_string(),
             username: username.trim().to_string(),
             password: password.to_string(),
+            auth_token: token.clone(),
             remember_password,
             qlgg_user_id: my_uid,
             full_name: my_full_name,
@@ -733,6 +769,7 @@ pub async fn sync_from_qlgg(
         base_url: base.to_string(),
         username: username.trim().to_string(),
         password: password.to_string(),
+        auth_token: token,
         remember_password,
         qlgg_user_id: my_uid,
         full_name: my_full_name,
