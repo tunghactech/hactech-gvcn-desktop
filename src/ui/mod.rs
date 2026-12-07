@@ -303,7 +303,7 @@ impl GvcnApp {
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(
-                        RichText::new("HACTECH GVCN v2.1")
+                        RichText::new("HACTECH GVCN v2.1.1")
                             .color(Color32::WHITE)
                             .strong()
                             .size(15.5),
@@ -673,29 +673,30 @@ impl GvcnApp {
     }
 
     fn render_fullscreen_login(&mut self, ctx: &Context) {
+        // Nền phẳng toàn cửa sổ
         egui::CentralPanel::default()
             .frame(egui::Frame::none().fill(BG_APP))
-            .show(ctx, |ui| {
-                let avail = ui.available_size();
-                let card_w = 510.0_f32;
-                let top_pad = ((avail.y - 380.0) / 2.0).max(28.0);
-                let left_pad = ((avail.x - card_w) / 2.0).max(16.0);
+            .show(ctx, |_ui| {});
 
-                ui.add_space(top_pad);
-                ui.horizontal(|ui| {
-                    ui.add_space(left_pad);
-                    egui::Frame::none()
-                        .fill(BG_CARD)
-                        .stroke(Stroke::new(1.0_f32, BORDER))
-                        .rounding(Rounding::same(12.0))
-                        .shadow(egui::epaint::Shadow {
-                            offset: Vec2::new(0.0, 6.0),
-                            blur: 20.0,
-                            spread: 0.0,
-                            color: Color32::from_black_alpha(28),
-                        })
-                        .show(ui, |ui| {
-                            ui.set_width(card_w);
+        // Thẻ Đăng nhập căn chính giữa cửa sổ bằng Area (mặc định Vertical, không bao giờ bị đẩy ngang)
+        let card_w = 500.0_f32;
+        egui::Area::new(egui::Id::new("fullscreen_login_card"))
+            .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+            .movable(false)
+            .show(ctx, |ui| {
+                egui::Frame::none()
+                    .fill(BG_CARD)
+                    .stroke(Stroke::new(1.0_f32, BORDER))
+                    .rounding(Rounding::same(12.0))
+                    .shadow(egui::epaint::Shadow {
+                        offset: Vec2::new(0.0, 6.0),
+                        blur: 20.0,
+                        spread: 0.0,
+                        color: Color32::from_black_alpha(30),
+                    })
+                    .show(ui, |ui| {
+                        ui.set_width(card_w);
+                        ui.vertical(|ui| {
                             // Header banner đỏ đô HACTECH
                             egui::Frame::none()
                                 .fill(BRAND)
@@ -708,32 +709,44 @@ impl GvcnApp {
                                 .inner_margin(Margin::symmetric(20.0, 16.0))
                                 .show(ui, |ui| {
                                     ui.set_width(card_w - 40.0);
-                                    ui.label(
-                                        RichText::new("TRƯỜNG CAO ĐẲNG NGHỀ BÁCH KHOA HÀ NỘI (HACTECH)")
+                                    ui.vertical(|ui| {
+                                        ui.label(
+                                            RichText::new(
+                                                "TRƯỜNG CAO ĐẲNG NGHỀ BÁCH KHOA HÀ NỘI (HACTECH)",
+                                            )
                                             .size(11.0)
                                             .color(Color32::from_rgb(0xFD, 0xE8, 0xEC))
                                             .strong(),
-                                    );
-                                    ui.label(
-                                        RichText::new("ĐĂNG NHẬP HỆ THỐNG QUẢN LÝ GVCN")
-                                            .size(19.0)
-                                            .color(Color32::WHITE)
-                                            .strong(),
-                                    );
-                                    ui.label(
-                                        RichText::new("Dùng tài khoản Quản lý Giảng dạy (QLGG) để đồng bộ lớp chủ nhiệm, chuyên cần, điểm số & báo cáo tháng.")
+                                        );
+                                        ui.add_space(2.0);
+                                        ui.label(
+                                            RichText::new("ĐĂNG NHẬP HỆ THỐNG QUẢN LÝ GVCN")
+                                                .size(19.0)
+                                                .color(Color32::WHITE)
+                                                .strong(),
+                                        );
+                                        ui.add_space(2.0);
+                                        ui.label(
+                                            RichText::new(
+                                                "Nhập tài khoản Quản lý Giảng dạy (QLGG) để đồng bộ lớp chủ nhiệm, chuyên cần, điểm số & báo cáo tháng.",
+                                            )
                                             .size(11.5)
                                             .color(Color32::from_rgb(0xF8, 0xFA, 0xFC)),
-                                    );
+                                        );
+                                    });
                                 });
 
+                            // Vùng Form đăng nhập nằm ngay dưới Banner
                             egui::Frame::none()
                                 .inner_margin(Margin::same(20.0))
                                 .show(ui, |ui| {
-                                    self.render_login_form_body(ui, ctx, false);
+                                    ui.set_width(card_w - 40.0);
+                                    ui.vertical(|ui| {
+                                        self.render_login_form_body(ui, ctx, false);
+                                    });
                                 });
                         });
-                });
+                    });
             });
     }
 
@@ -747,15 +760,19 @@ impl GvcnApp {
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
-            .fixed_size(Vec2::new(500.0, 290.0))
+            .default_width(480.0)
             .show(ctx, |ui| {
-                ui.label(
-                    RichText::new("Đổi tài khoản QLGG, chọn Học kỳ hoặc đồng bộ lại dữ liệu lớp chủ nhiệm.")
+                ui.vertical(|ui| {
+                    ui.label(
+                        RichText::new(
+                            "Đổi tài khoản QLGG, chọn Học kỳ hoặc đồng bộ lại dữ liệu lớp chủ nhiệm.",
+                        )
                         .size(12.0)
                         .color(TEXT_MUTED),
-                );
-                ui.add_space(8.0);
-                self.render_login_form_body(ui, ctx, true);
+                    );
+                    ui.add_space(8.0);
+                    self.render_login_form_body(ui, ctx, true);
+                });
             });
         if !open {
             self.show_login_modal = false;
@@ -974,5 +991,83 @@ impl eframe::App for GvcnApp {
         if let Some((sid, subj)) = reopen_sid {
             self.open_inspector(sid, subj);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_fullscreen_login_layout_is_centered_and_not_clipped() {
+        let ctx = egui::Context::default();
+        theme::setup_fonts_and_style(&ctx);
+
+        let db = Arc::new(Database::open_default().expect("open db"));
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+
+        let mut app = GvcnApp {
+            db,
+            rt,
+            screen: Screen::Overview,
+            selected_class_id: None,
+            date_mode: "month".to_string(),
+            selected_month: "2026-12".to_string(),
+            search_text: String::new(),
+            alert_filter: "all".to_string(),
+            data: None,
+            selected_subject_idx: 0,
+            matrix_mode: MatrixCellMode::Both,
+            matrix_only_risk: false,
+            temporal_subtab: 0,
+            selected_day_iso: None,
+            notebook_subtab: 0,
+            nb_form: notebook::NotebookForms::default(),
+            inspector_open: false,
+            inspector_detail: None,
+            inspector_focus_subject: None,
+            inspector_tab: 0,
+            inspector_edit: inspector::InspectorEditState::default(),
+            is_logged_in: false,
+            show_login_modal: false,
+            show_password_plain: false,
+            acc_base_url: "https://qlgg.hactech.edu.vn:8443".to_string(),
+            acc_username: String::new(),
+            acc_password: String::new(),
+            acc_auth_token: String::new(),
+            acc_remember: true,
+            acc_semester_id: 0,
+            login_error_msg: String::new(),
+            syncing: false,
+            sync_rx: None,
+            toast_msg: None,
+        };
+
+        let raw_input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                Vec2::new(1380.0, 860.0),
+            )),
+            ..Default::default()
+        };
+
+        // Chạy 2 frame để egui hoàn tất tính kích thước Area căn giữa
+        let mut final_rect = egui::Rect::NOTHING;
+        for _ in 0..2 {
+            let _ = ctx.run(raw_input.clone(), |ctx| {
+                app.render_fullscreen_login(ctx);
+                if let Some(r) = ctx.memory(|m| m.area_rect(egui::Id::new("fullscreen_login_card"))) {
+                    final_rect = r;
+                }
+            });
+        }
+
+        assert!(final_rect.width() >= 480.0 && final_rect.width() <= 600.0, "Chiều rộng card đăng nhập bất thường: {:?}", final_rect);
+        assert!(final_rect.height() >= 250.0 && final_rect.height() <= 520.0, "Chiều cao card đăng nhập bất thường: {:?}", final_rect);
+        assert!(final_rect.min.x > 300.0 && final_rect.max.x < 1080.0, "Card không căn giữa ngang: {:?}", final_rect);
+        assert!(final_rect.min.y > 100.0 && final_rect.max.y < 760.0, "Card không căn giữa dọc: {:?}", final_rect);
     }
 }
