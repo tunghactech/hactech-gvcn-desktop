@@ -1076,6 +1076,28 @@ impl Database {
         Ok(rows.filter_map(|x| x.ok()).collect())
     }
 
+    pub fn list_subject_stats_by_class(&self, class_id: i64) -> Result<Vec<SubjectStat>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT student_id, class_id, semester_id, subject_code, subject_name, total_schedules, num_absences, absence_rate, is_ban_risk
+             FROM subject_stats WHERE class_id = ?1 ORDER BY subject_name ASC, absence_rate DESC",
+        )?;
+        let rows = stmt.query_map(params![class_id], |r| {
+            Ok(SubjectStat {
+                student_id: r.get(0)?,
+                class_id: r.get(1)?,
+                semester_id: r.get(2)?,
+                subject_code: r.get(3)?,
+                subject_name: r.get(4)?,
+                total_schedules: r.get(5)?,
+                num_absences: r.get(6)?,
+                absence_rate: r.get(7)?,
+                is_ban_risk: r.get::<_, i32>(8)? != 0,
+            })
+        })?;
+        Ok(rows.filter_map(|x| x.ok()).collect())
+    }
+
     pub fn list_scores_by_student(&self, student_id: i64) -> Result<Vec<StudentScore>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(

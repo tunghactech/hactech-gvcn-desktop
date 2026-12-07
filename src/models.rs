@@ -488,3 +488,139 @@ pub struct SyncResult {
     pub attendance_lines: usize,
     pub message: String,
 }
+
+// ============================================================================
+// v2.0 Native Analytics: 4 Trục Giám sát GVCN
+// ============================================================================
+
+#[derive(Debug, Clone)]
+pub struct ActionInboxItem {
+    pub severity: String, // "critical" | "warning" | "info"
+    pub title: String,
+    pub detail: String,
+    pub student_id: Option<i64>,
+}
+
+#[derive(Debug, Clone)]
+pub struct SubjectStudentEntry {
+    pub student_id: i64,
+    pub student_code: String,
+    pub student_name: String,
+    pub total_schedules: i32,
+    pub num_absences: i32,
+    pub absence_rate: f64,
+    pub is_ban_risk: bool,
+    pub is_near_ban: bool,
+    pub midterm_t: Option<f64>,
+    pub midterm_p: Option<f64>,
+    pub final_score: Option<f64>,
+    pub passed: bool,
+}
+
+#[derive(Debug, Clone)]
+#[allow(dead_code)]
+pub struct SubjectClassSummary {
+    pub subject_code: String,
+    pub subject_name: String,
+    pub max_schedules: i32,
+    pub total_absences: i32,
+    pub class_attendance_rate: f64,
+    pub ban_risk_count: usize,
+    pub near_ban_count: usize,
+    pub avg_midterm: Option<f64>,
+    pub avg_final: Option<f64>,
+    pub fail_count: usize,
+    pub dist_lt5: usize,
+    pub dist_5_69: usize,
+    pub dist_7_84: usize,
+    pub dist_85_10: usize,
+    pub students: Vec<SubjectStudentEntry>,
+}
+
+#[derive(Debug, Clone)]
+pub struct MatrixCell {
+    pub subject_name: String,
+    pub total_schedules: i32,
+    pub num_absences: i32,
+    pub absence_rate: f64,
+    pub is_ban_risk: bool,
+    pub is_near_ban: bool,
+    pub midterm_score: Option<f64>,
+    pub final_score: Option<f64>,
+    pub passed: bool,
+}
+
+#[derive(Debug, Clone)]
+#[allow(dead_code)]
+pub struct MatrixStudentRow {
+    pub student_id: i64,
+    pub code: String,
+    pub name: String,
+    pub alert_level: String,
+    pub attendance_rate: f64,
+    pub avg_score: f64,
+    pub risk_score: i32,
+    pub streak_days: i32,
+    pub cells: Vec<MatrixCell>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct MatrixPayload {
+    pub subjects: Vec<String>,
+    pub subject_totals: Vec<i32>,
+    pub rows: Vec<MatrixStudentRow>,
+}
+
+#[derive(Debug, Clone)]
+#[allow(dead_code)]
+pub struct DayHeatmapEntry {
+    pub date: String,
+    pub date_vn: String,
+    pub weekday: String,
+    pub month_code: String,
+    pub absent_count: usize,
+    pub excused_count: usize,
+    pub late_count: usize,
+    pub present_count: usize,
+    pub lines: Vec<AttendanceLineDto>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ClassTrendPoint {
+    pub label: String,
+    pub attendance_rate: f64,
+    pub absent_turns: usize,
+    pub present_turns: usize,
+}
+
+#[derive(Debug, Clone)]
+pub struct StreakStudentAlert {
+    pub student_id: i64,
+    pub code: String,
+    pub name: String,
+    pub streak_days: i32,
+    pub last_absent_date: String,
+    pub subjects: String,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct TemporalPayload {
+    pub days: Vec<DayHeatmapEntry>,
+    pub weekly_trend: Vec<ClassTrendPoint>,
+    pub monthly_trend: Vec<ClassTrendPoint>,
+    pub streaks: Vec<StreakStudentAlert>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ClassFullAnalytics {
+    pub dashboard: DashboardPayload,
+    pub subjects: Vec<SubjectClassSummary>,
+    pub matrix: MatrixPayload,
+    pub temporal: TemporalPayload,
+    pub inbox: Vec<ActionInboxItem>,
+    pub near_ban_count: usize,
+    pub class_attendance_rate: f64,
+    pub class_avg_score: f64,
+    pub student_risk_scores: std::collections::HashMap<i64, i32>,
+    pub student_streaks: std::collections::HashMap<i64, i32>,
+}

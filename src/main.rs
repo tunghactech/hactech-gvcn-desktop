@@ -8,58 +8,14 @@ mod db;
 mod excel;
 mod models;
 mod qlgg;
-mod server;
+mod ui;
 
-use anyhow::Result;
-use std::net::SocketAddr;
-use std::process::Command;
-use std::sync::{Arc, Mutex};
-use tokio::net::TcpListener;
-use tokio::sync::Notify;
+use std::sync::Arc;
 
 use crate::db::Database;
-use crate::server::{build_router, AppState};
+use crate::ui::GvcnApp;
 
-fn launch_desktop_window(url: &str) {
-    #[cfg(target_os = "windows")]
-    {
-        use std::path::Path;
-        let edge_candidates = [
-            r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
-            r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
-            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-            r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
-        ];
-        for bin in edge_candidates {
-            if Path::new(bin).exists() {
-                let app_arg = format!("--app={}", url);
-                if Command::new(bin)
-                    .args([&app_arg, "--window-size=1380,880"])
-                    .spawn()
-                    .is_ok()
-                {
-                    return;
-                }
-            }
-        }
-        let _ = Command::new("cmd").args(["/C", "start", "", url]).spawn();
-    }
-
-    #[cfg(target_os = "linux")]
-    {
-        if std::env::var("NO_BROWSER").is_err() {
-            let _ = Command::new("xdg-open").arg(url).spawn();
-        }
-    }
-
-    #[cfg(target_os = "macos")]
-    {
-        let _ = Command::new("open").arg(url).spawn();
-    }
-}
-
-#[tokio::main]
-async fn main() -> Result<()> {
+fn main() -> eframe::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -67,45 +23,20 @@ async fn main() -> Result<()> {
         )
         .init();
 
-    let db = Arc::new(Database::open_default()?);
+    let db = Arc::new(Database::open_default().expect("Không thể mở CSDL SQLite cục bộ"));
     tracing::info!("CSDL SQLite cục bộ: {:?}", db.db_path);
 
-    let shutdown_notify = Arc::new(Notify::new());
-    let state = Arc::new(AppState {
-        db,
-        session_password: Mutex::new(String::new()),
-        shutdown_notify: shutdown_notify.clone(),
-    });
-
-    let app = build_router(state);
-
-    // Ưu tiên cổng 18088, nếu bận sẽ tự chọn cổng trống
-    let listener = match TcpListener::bind("127.0.0.1:18088").await {
-        Ok(l) => l,
-        Err(_) => TcpListener::bind("127.0.0.1:0").await?,
+    let native_options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title("HACTECH GVCN Desktop v2.0 — Quản lý Giáo viên Chủ nhiệm 360°")
+            .with_inner_size([1380.0, 860.0])
+            .with_min_inner_size([1024.0, 680.0]),
+        ..Default::default()
     };
-    let addr: SocketAddr = listener.local_addr()?;
-    let url = format!("http://127.0.0.1:{}", addr.port());
-    tracing::info!("HACTECH GVCN Desktop đang chạy tại {}", url);
 
-    let url_clone = url.clone();
-    tokio::spawn(async move {
-        tokio::time::sleep(std::time::Duration::from_millis(350)).await;
-        launch_desktop_window(&url_clone);
-    });
-
-    axum::serve(listener, app)
-        .with_graceful_shutdown(async move {
-            tokio::select! {
-                _ = shutdown_notify.notified() => {
-                    tracing::info!("Nhận lệnh thoát ứng dụng từ giao diện.");
-                }
-                _ = tokio::signal::ctrl_c() => {
-                    tracing::info!("Nhận tín hiệu Ctrl+C, đang dừng ứng dụng...");
-                }
-            }
-        })
-        .await?;
-
-    Ok(())
+    eframe::run_native(
+        "HACTECH GVCN Desktop",
+        native_options,
+        Box::new(move |cc| Ok(Box::new(GvcnApp::new(cc, db)))),
+    )
 }

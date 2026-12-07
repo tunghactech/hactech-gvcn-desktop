@@ -1,0 +1,824 @@
+pub mod inspector;
+pub mod matrix;
+pub mod notebook;
+pub mod overview;
+pub mod students_tuition;
+pub mod subjects;
+pub mod temporal;
+pub mod theme;
+
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::Arc;
+
+use egui::{Color32, Context, Margin, RichText, Rounding, ScrollArea, Stroke, Vec2};
+
+use crate::analytics::{build_class_full_analytics, build_student_detail_payload};
+use crate::db::Database;
+use crate::excel::{export_bm00_07_monthly_excel, export_period_excel};
+use crate::models::{ClassFullAnalytics, StudentDetailPayload, SyncResult};
+use crate::qlgg::{sync_from_qlgg, today_vn};
+use crate::ui::theme::*;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Screen {
+    Overview,
+    Subjects,
+    Matrix,
+    Temporal,
+    StudentsTuition,
+    Notebook,
+    Account,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MatrixCellMode {
+    Both,
+    AttendanceOnly,
+    ScoreOnly,
+}
+
+#[derive(Debug, Clone)]
+pub enum UiAction {
+    OpenInspector(i64, Option<String>),
+    CopyText(String),
+    UpdateTuition(i64, String, String),
+    ReloadData,
+    Toast(String, bool),
+}
+
+pub struct GvcnApp {
+    pub db: Arc<Database>,
+    pub rt: tokio::runtime::Runtime,
+    pub screen: Screen,
+
+    // Bộ lọc toàn cục
+    pub selected_class_id: Option<i64>,
+    pub date_mode: String, // today | week | month | semester
+    pub selected_month: String,
+    pub search_text: String,
+    pub alert_filter: String, // all | risk | critical | unpaid | normal
+
+    // Dữ liệu phân tích 4 trục đã tính sẵn
+    pub data: Option<ClassFullAnalytics>,
+
+    // Trạng thái màn hình Môn học
+    pub selected_subject_idx: usize,
+
+    // Trạng thái màn hình Ma trận SV × Môn
+    pub matrix_mode: MatrixCellMode,
+    pub matrix_only_risk: bool,
+
+    // Trạng thái màn hình Thời gian
+    pub temporal_subtab: usize, // 0: Heatmap ngày, 1: Tuần, 2: Tháng, 3: Nghỉ liên tiếp
+    pub selected_day_iso: Option<String>,
+
+    // Trạng thái Sổ tay cuối tháng
+    pub notebook_subtab: usize, // 0: PHAN_ANH, 1: VP-KT, 2: Họp lớp, 3: Thay đổi TT
+    pub nb_form: notebook::NotebookForms,
+
+    // Trạng thái Inspector 360° trượt phải
+    pub inspector_open: bool,
+    pub inspector_detail: Option<StudentDetailPayload>,
+    pub inspector_focus_subject: Option<String>,
+    pub inspector_tab: usize, // 0: Điểm danh, 1: Điểm GK/CK, 2: Gia đình & Nhật ký
+    pub inspector_edit: inspector::InspectorEditState,
+
+    // Trạng thái Tài khoản & Đồng bộ nền
+    pub acc_base_url: String,
+    pub acc_username: String,
+    pub acc_password: String,
+    pub acc_remember: bool,
+    pub acc_semester_id: i64,
+    pub syncing: bool,
+    pub sync_rx: Option<Receiver<Result<SyncResult, String>>>,
+
+    // Toast
+    pub toast_msg: Option<(String, bool, f64)>,
+}
+
+impl GvcnApp {
+    pub fn new(cc: &eframe::CreationContext<'_>, db: Arc<Database>) -> Self {
+        theme::setup_fonts_and_style(&cc.egui_ctx);
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .expect("Không thể khởi tạo Tokio runtime");
+
+        let acc = db.get_account().ok();
+        let has_acc = acc.as_ref().map(|a| !a.username.is_empty()).unwrap_or(false);
+
+        let mut app = Self {
+            db,
+            rt,
+            screen: if has_acc { Screen::Overview } else { Screen::Account },
+            selected_class_id: None,
+            date_mode: "month".to_string(),
+            selected_month: today_vn().format("%Y-%m").to_string(),
+            search_text: String::new(),
+            alert_filter: "all".to_string(),
+            data: None,
+            selected_subject_idx: 0,
+            matrix_mode: MatrixCellMode::Both,
+            matrix_only_risk: false,
+            temporal_subtab: 0,
+            selected_day_iso: None,
+            notebook_subtab: 0,
+            nb_form: notebook::NotebookForms::default(),
+            inspector_open: false,
+            inspector_detail: None,
+            inspector_focus_subject: None,
+            inspector_tab: 0,
+            inspector_edit: inspector::InspectorEditState::default(),
+            acc_base_url: acc
+                .as_ref()
+                .map(|a| a.base_url.clone())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "https://qlgg.hactech.edu.vn:8443".to_string()),
+            acc_username: acc.as_ref().map(|a| a.username.clone()).unwrap_or_default(),
+            acc_password: acc.as_ref().map(|a| a.password.clone()).unwrap_or_default(),
+            acc_remember: acc.as_ref().map(|a| a.remember_password).unwrap_or(true),
+            acc_semester_id: acc.as_ref().map(|a| a.selected_semester_id).unwrap_or(0),
+            syncing: false,
+            sync_rx: None,
+            toast_msg: None,
+        };
+        app.reload_data();
+        if app
+            .data
+            .as_ref()
+            .map(|d| d.dashboard.classes.is_empty())
+            .unwrap_or(true)
+        {
+            app.screen = Screen::Account;
+        }
+        app
+    }
+
+    pub fn set_toast(&mut self, msg: impl Into<String>, is_err: bool, now: f64) {
+        self.toast_msg = Some((msg.into(), is_err, now + 5.0));
+    }
+
+    pub fn reload_data(&mut self) {
+        match build_class_full_analytics(
+            &self.db,
+            self.selected_class_id,
+            &self.date_mode,
+            Some(&self.selected_month),
+            None,
+            None,
+        ) {
+            Ok(full) => {
+                if let Some(cls) = &full.dashboard.selected_class {
+                    self.selected_class_id = Some(cls.id);
+                }
+                self.selected_month = full.dashboard.selected_month.clone();
+                if self.selected_day_iso.is_none() {
+                    self.selected_day_iso = full.temporal.days.first().map(|d| d.date.clone());
+                }
+                if self.selected_subject_idx >= full.subjects.len() {
+                    self.selected_subject_idx = 0;
+                }
+                self.data = Some(full);
+            }
+            Err(e) => {
+                tracing::error!("Lỗi nạp dữ liệu: {}", e);
+            }
+        }
+    }
+
+    pub fn open_inspector(&mut self, student_id: i64, focus_subject: Option<String>) {
+        if let Ok(detail) = build_student_detail_payload(&self.db, student_id) {
+            self.inspector_edit.load_from(&detail.profile);
+            self.inspector_detail = Some(detail);
+            self.inspector_focus_subject = focus_subject;
+            self.inspector_open = true;
+        }
+    }
+
+    pub fn trigger_sync(&mut self, ctx: &Context) {
+        if self.syncing {
+            return;
+        }
+        if self.acc_username.trim().is_empty() || self.acc_password.is_empty() {
+            self.screen = Screen::Account;
+            self.set_toast(
+                "Vui lòng nhập Tên đăng nhập và Mật khẩu QLGG trước khi đồng bộ.",
+                true,
+                ctx.input(|i| i.time),
+            );
+            return;
+        }
+        let (tx, rx): (Sender<Result<SyncResult, String>>, _) = mpsc::channel();
+        self.sync_rx = Some(rx);
+        self.syncing = true;
+
+        let db = self.db.clone();
+        let base_url = self.acc_base_url.clone();
+        let username = self.acc_username.clone();
+        let password = self.acc_password.clone();
+        let remember = self.acc_remember;
+        let sem_id = if self.acc_semester_id > 0 {
+            Some(self.acc_semester_id)
+        } else {
+            None
+        };
+        let repaint_ctx = ctx.clone();
+
+        self.rt.spawn(async move {
+            let res = sync_from_qlgg(&db, &base_url, &username, &password, remember, sem_id, None)
+                .await
+                .map_err(|e| e.to_string());
+            let _ = tx.send(res);
+            repaint_ctx.request_repaint();
+        });
+    }
+
+    fn export_excel_dialog(&mut self, kind: &str, now: f64) {
+        let Some(cid) = self.selected_class_id else {
+            self.set_toast("Chưa có lớp GVCN để xuất báo cáo.", true, now);
+            return;
+        };
+        let res = if kind == "bm00_07" {
+            export_bm00_07_monthly_excel(&self.db, cid, Some(&self.selected_month))
+        } else {
+            export_period_excel(&self.db, cid, &self.date_mode, Some(&self.selected_month), None, None)
+        };
+        match res {
+            Ok((fname, bytes)) => {
+                if let Some(path) = rfd::FileDialog::new()
+                    .set_file_name(&fname)
+                    .add_filter("Excel Workbook", &["xlsx"])
+                    .save_file()
+                {
+                    match std::fs::write(&path, bytes) {
+                        Ok(_) => {
+                            self.set_toast(
+                                format!("Đã xuất báo cáo thành công: {}", path.display()),
+                                false,
+                                now,
+                            );
+                            let _ = open::that(&path);
+                        }
+                        Err(e) => self.set_toast(format!("Lỗi lưu file: {}", e), true, now),
+                    }
+                }
+            }
+            Err(e) => self.set_toast(format!("Lỗi tạo file Excel: {}", e), true, now),
+        }
+    }
+
+    fn render_top_bar(&mut self, ctx: &Context) {
+        let now = ctx.input(|i| i.time);
+        egui::TopBottomPanel::top("top_command_bar")
+            .frame(
+                egui::Frame::none()
+                    .fill(BRAND)
+                    .inner_margin(Margin::symmetric(14.0, 8.0)),
+            )
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("HACTECH GVCN v2.0")
+                            .color(Color32::WHITE)
+                            .strong()
+                            .size(15.5),
+                    );
+                    ui.separator();
+
+                    // Chọn lớp GVCN
+                    let mut need_reload_top = false;
+                    if let Some(d) = &self.data {
+                        let cur_cls_name = d
+                            .dashboard
+                            .selected_class
+                            .as_ref()
+                            .map(|c| c.name.clone())
+                            .unwrap_or_else(|| "Chưa có lớp".to_string());
+                        let classes_snap = d.dashboard.classes.clone();
+                        let months = d.dashboard.months_available.clone();
+                        let mut next_cid = self.selected_class_id;
+                        egui::ComboBox::from_id_salt("top_cls_combo")
+                            .selected_text(RichText::new(&cur_cls_name).strong())
+                            .width(150.0)
+                            .show_ui(ui, |ui| {
+                                for c in &classes_snap {
+                                    let lbl = format!("{} ({} SV)", c.name, c.student_count);
+                                    if ui
+                                        .selectable_label(self.selected_class_id == Some(c.id), lbl)
+                                        .clicked()
+                                    {
+                                        next_cid = Some(c.id);
+                                    }
+                                }
+                            });
+                        if next_cid != self.selected_class_id {
+                            self.selected_class_id = next_cid;
+                            self.selected_day_iso = None;
+                            self.inspector_open = false;
+                            need_reload_top = true;
+                        }
+
+                        // Chế độ thời gian nhanh
+                        for (m_key, m_lbl) in [
+                            ("today", "Hôm nay"),
+                            ("week", "Tuần"),
+                            ("month", "Tháng"),
+                            ("semester", "Học kỳ"),
+                        ] {
+                            let active = self.date_mode == m_key;
+                            let btn = egui::Button::new(
+                                RichText::new(m_lbl)
+                                    .size(12.0)
+                                    .color(if active { BRAND } else { Color32::WHITE })
+                                    .strong(),
+                            )
+                            .fill(if active {
+                                Color32::WHITE
+                            } else {
+                                Color32::from_rgba_unmultiplied(255, 255, 255, 28)
+                            });
+                            if ui.add(btn).clicked() && !active {
+                                self.date_mode = m_key.to_string();
+                                need_reload_top = true;
+                            }
+                        }
+
+                        // Chọn tháng
+                        let mut next_month = self.selected_month.clone();
+                        egui::ComboBox::from_id_salt("top_month_combo")
+                            .selected_text(format!("T {}", next_month))
+                            .width(96.0)
+                            .show_ui(ui, |ui| {
+                                for m in &months {
+                                    if ui
+                                        .selectable_label(&next_month == m, format!("Tháng {}", m))
+                                        .clicked()
+                                    {
+                                        next_month = m.clone();
+                                    }
+                                }
+                            });
+                        if next_month != self.selected_month {
+                            self.selected_month = next_month;
+                            self.date_mode = "month".to_string();
+                            need_reload_top = true;
+                        }
+                    }
+                    if need_reload_top {
+                        self.reload_data();
+                    }
+
+                    // Các nút tác vụ bên phải
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let sync_lbl = if self.syncing {
+                            "Đang đồng bộ..."
+                        } else {
+                            "Đồng bộ QLGG"
+                        };
+                        if ui
+                            .add_enabled(
+                                !self.syncing,
+                                egui::Button::new(RichText::new(sync_lbl).color(BRAND).strong())
+                                    .fill(Color32::WHITE),
+                            )
+                            .clicked()
+                        {
+                            self.trigger_sync(ctx);
+                        }
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    RichText::new("Sổ tay BM 00-07").color(Color32::BLACK).strong(),
+                                )
+                                .fill(Color32::from_rgb(0xFB, 0xBF, 0x24)),
+                            )
+                            .clicked()
+                        {
+                            self.export_excel_dialog("bm00_07", now);
+                        }
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    RichText::new("Excel Kỳ lọc").color(Color32::WHITE).strong(),
+                                )
+                                .fill(Color32::from_rgba_unmultiplied(255, 255, 255, 35)),
+                            )
+                            .clicked()
+                        {
+                            self.export_excel_dialog("period", now);
+                        }
+                    });
+                });
+            });
+    }
+
+    fn render_sidebar(&mut self, ctx: &Context) {
+        egui::SidePanel::left("nav_rail")
+            .resizable(false)
+            .exact_width(185.0)
+            .frame(
+                egui::Frame::none()
+                    .fill(BG_SIDEBAR)
+                    .stroke(Stroke::new(1.0_f32, BORDER))
+                    .inner_margin(Margin::symmetric(10.0, 12.0)),
+            )
+            .show(ctx, |ui| {
+                ui.label(
+                    RichText::new("GÓC NHÌN GVCN")
+                        .size(11.0)
+                        .strong()
+                        .color(TEXT_MUTED),
+                );
+                ui.add_space(6.0);
+
+                let nav_items = [
+                    (Screen::Overview, "Tổng quan Lớp"),
+                    (Screen::Subjects, "Theo Môn học"),
+                    (Screen::Matrix, "Ma trận SV × Môn"),
+                    (Screen::Temporal, "Lịch & Xu hướng"),
+                    (Screen::StudentsTuition, "Sinh viên & Học phí"),
+                    (Screen::Notebook, "Sổ tay Cuối tháng"),
+                ];
+
+                for (scr, label) in nav_items {
+                    let selected = self.screen == scr;
+                    let fill = if selected { BRAND } else { Color32::TRANSPARENT };
+                    let fg = if selected { Color32::WHITE } else { TEXT_MAIN };
+                    let btn = egui::Button::new(RichText::new(label).color(fg).strong().size(13.0))
+                        .fill(fill)
+                        .min_size(Vec2::new(165.0, 34.0))
+                        .rounding(Rounding::same(6.0));
+                    if ui.add(btn).clicked() {
+                        self.screen = scr;
+                    }
+                    ui.add_space(2.0);
+                }
+
+                ui.add_space(14.0);
+                ui.separator();
+                ui.add_space(8.0);
+
+                let acc_selected = self.screen == Screen::Account;
+                let acc_btn = egui::Button::new(
+                    RichText::new(if self.acc_username.is_empty() {
+                        "Đăng nhập QLGG"
+                    } else {
+                        "Tài khoản QLGG"
+                    })
+                    .color(if acc_selected { Color32::WHITE } else { TEXT_MAIN })
+                    .strong()
+                    .size(13.0),
+                )
+                .fill(if acc_selected { BRAND } else { Color32::TRANSPARENT })
+                .min_size(Vec2::new(165.0, 32.0));
+                if ui.add(acc_btn).clicked() {
+                    self.screen = Screen::Account;
+                }
+
+                if let Some(d) = &self.data {
+                    ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
+                        if let Some(cls) = &d.dashboard.selected_class {
+                            ui.label(
+                                RichText::new(format!("Sync: {}", cls.last_sync))
+                                    .size(10.5)
+                                    .color(TEXT_MUTED),
+                            );
+                            ui.label(
+                                RichText::new(format!("GVCN: {}", cls.teacher_name))
+                                    .size(11.0)
+                                    .strong()
+                                    .color(TEXT_MAIN),
+                            );
+                        }
+                    });
+                }
+            });
+    }
+
+    fn render_account_screen(&mut self, ui: &mut egui::Ui, ctx: &Context) {
+        let now = ctx.input(|i| i.time);
+        ui.add_space(16.0);
+        ui.horizontal(|ui| {
+            ui.add_space(20.0);
+            theme::card_frame().show(ui, |ui| {
+                ui.set_max_width(560.0);
+                ui.label(
+                    RichText::new("Kết nối Tài khoản Quản lý Giảng dạy (QLGG HACTECH)")
+                        .size(17.0)
+                        .strong()
+                        .color(BRAND),
+                );
+                ui.label(
+                    RichText::new("Nhập tài khoản QLGG của GVCN để đồng bộ toàn bộ lớp chủ nhiệm, hồ sơ sinh viên, điểm danh từng buổi và bảng điểm Giữa kỳ / Cuối kỳ về SQLite cục bộ.")
+                        .size(12.0)
+                        .color(TEXT_MUTED),
+                );
+                ui.add_space(12.0);
+
+                egui::Grid::new("acc_form_grid")
+                    .num_columns(2)
+                    .spacing([12.0, 10.0])
+                    .show(ui, |ui| {
+                        ui.label(RichText::new("Cổng QLGG:").strong());
+                        ui.add(egui::TextEdit::singleline(&mut self.acc_base_url).desired_width(360.0));
+                        ui.end_row();
+
+                        ui.label(RichText::new("Tài khoản QLGG:").strong());
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.acc_username)
+                                .hint_text("VD: tungnt")
+                                .desired_width(360.0),
+                        );
+                        ui.end_row();
+
+                        ui.label(RichText::new("Mật khẩu QLGG:").strong());
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.acc_password)
+                                .password(true)
+                                .hint_text("Nhập mật khẩu QLGG")
+                                .desired_width(360.0),
+                        );
+                        ui.end_row();
+
+                        ui.label(RichText::new("Học kỳ đồng bộ:").strong());
+                        let sems = self
+                            .data
+                            .as_ref()
+                            .map(|d| d.dashboard.semesters.clone())
+                            .unwrap_or_default();
+                        let cur_lbl = sems
+                            .iter()
+                            .find(|s| s.id == self.acc_semester_id)
+                            .map(|s| format!("{} ({})", s.name, s.school_year))
+                            .unwrap_or_else(|| "Tự động chọn học kỳ hiện tại".to_string());
+                        egui::ComboBox::from_id_salt("acc_sem_combo")
+                            .selected_text(cur_lbl)
+                            .width(360.0)
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(
+                                    &mut self.acc_semester_id,
+                                    0,
+                                    "Tự động chọn học kỳ hiện tại",
+                                );
+                                for s in &sems {
+                                    let lbl = format!(
+                                        "{} ({}){}",
+                                        s.name,
+                                        s.school_year,
+                                        if s.is_current { " ★" } else { "" }
+                                    );
+                                    ui.selectable_value(&mut self.acc_semester_id, s.id, lbl);
+                                }
+                            });
+                        ui.end_row();
+                    });
+
+                ui.add_space(8.0);
+                ui.checkbox(
+                    &mut self.acc_remember,
+                    "Nhớ mật khẩu cục bộ (mã hóa trên máy Windows này để đồng bộ nhanh lần sau)",
+                );
+                ui.add_space(12.0);
+
+                ui.horizontal(|ui| {
+                    let btn_txt = if self.syncing {
+                        "Đang đăng nhập & đồng bộ QLGG..."
+                    } else {
+                        "Đăng nhập & Đồng bộ lớp GVCN"
+                    };
+                    if ui
+                        .add_enabled(!self.syncing, theme::primary_button(btn_txt))
+                        .clicked()
+                    {
+                        self.trigger_sync(ctx);
+                    }
+                    if ui.button("Xóa dữ liệu / Đổi tài khoản").clicked() {
+                        let _ = self.db.clear_account_data();
+                        self.acc_username.clear();
+                        self.acc_password.clear();
+                        self.selected_class_id = None;
+                        self.inspector_open = false;
+                        self.reload_data();
+                        self.set_toast("Đã đăng xuất và xóa dữ liệu phiên cũ.", false, now);
+                    }
+                });
+
+                if let Some(d) = &self.data {
+                    if !d.dashboard.account.last_sync_message.is_empty() {
+                        ui.add_space(10.0);
+                        ui.label(
+                            RichText::new(format!(
+                                "Trạng thái gần nhất: {}",
+                                d.dashboard.account.last_sync_message
+                            ))
+                            .size(12.0)
+                            .color(INFO),
+                        );
+                    }
+                }
+            });
+        });
+    }
+}
+
+impl eframe::App for GvcnApp {
+    fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+        let now = ctx.input(|i| i.time);
+
+        // Nhận kết quả đồng bộ QLGG nền
+        if let Some(rx) = &self.sync_rx {
+            if let Ok(res) = rx.try_recv() {
+                self.syncing = false;
+                self.sync_rx = None;
+                match res {
+                    Ok(sr) => {
+                        let is_err = sr.status != "success";
+                        self.set_toast(sr.message, is_err, now);
+                        self.reload_data();
+                        if !is_err {
+                            self.screen = Screen::Overview;
+                        }
+                    }
+                    Err(e) => {
+                        self.set_toast(format!("Lỗi đồng bộ: {}", e), true, now);
+                    }
+                }
+            }
+        }
+
+        // Hết hạn toast
+        if let Some((_, _, exp)) = &self.toast_msg {
+            if now > *exp {
+                self.toast_msg = None;
+            }
+        }
+
+        self.render_top_bar(ctx);
+        self.render_sidebar(ctx);
+
+        // Right Inspector 360° Panel
+        let mut actions: Vec<UiAction> = Vec::new();
+        if self.inspector_open {
+            egui::SidePanel::right("inspector_360")
+                .resizable(true)
+                .default_width(370.0)
+                .min_width(310.0)
+                .max_width(540.0)
+                .frame(
+                    egui::Frame::none()
+                        .fill(BG_CARD)
+                        .stroke(Stroke::new(1.0_f32, BORDER))
+                        .inner_margin(Margin::same(12.0)),
+                )
+                .show(ctx, |ui| {
+                    let mut close_req = false;
+                    if let Some(detail) = &self.inspector_detail {
+                        let cid = self.selected_class_id.unwrap_or(0);
+                        let teacher_name = self
+                            .data
+                            .as_ref()
+                            .and_then(|d| d.dashboard.selected_class.as_ref())
+                            .map(|c| c.teacher_name.as_str())
+                            .unwrap_or("GVCN");
+                        inspector::render_inspector(
+                            ui,
+                            &self.db,
+                            cid,
+                            teacher_name,
+                            detail,
+                            &self.inspector_focus_subject,
+                            &mut self.inspector_tab,
+                            &mut self.inspector_edit,
+                            &mut close_req,
+                            &mut actions,
+                        );
+                    }
+                    if close_req {
+                        self.inspector_open = false;
+                    }
+                });
+        }
+
+        // Main Workspace
+        egui::CentralPanel::default()
+            .frame(egui::Frame::none().fill(BG_APP).inner_margin(Margin::same(12.0)))
+            .show(ctx, |ui| {
+                // Toast banner nếu có
+                if let Some((msg, is_err, _)) = &self.toast_msg {
+                    let (fg, bg) = if *is_err {
+                        (DANGER, DANGER_BG)
+                    } else {
+                        (SUCCESS, SUCCESS_BG)
+                    };
+                    egui::Frame::none()
+                        .fill(bg)
+                        .stroke(Stroke::new(1.0_f32, fg))
+                        .rounding(Rounding::same(6.0))
+                        .inner_margin(Margin::symmetric(10.0, 6.0))
+                        .show(ui, |ui| {
+                            ui.label(RichText::new(msg).color(fg).strong().size(12.5));
+                        });
+                    ui.add_space(8.0);
+                }
+
+                if self.screen == Screen::Account {
+                    self.render_account_screen(ui, ctx);
+                    return;
+                }
+
+                let Some(data_clone) = self.data.clone() else {
+                    ui.label("Đang tải dữ liệu...");
+                    return;
+                };
+                if data_clone.dashboard.classes.is_empty() {
+                    self.render_account_screen(ui, ctx);
+                    return;
+                }
+
+                ScrollArea::vertical()
+                    .id_salt("main_center_scroll")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| match self.screen {
+                        Screen::Overview => overview::render_overview(ui, &data_clone, &mut actions),
+                        Screen::Subjects => subjects::render_subjects(
+                            ui,
+                            &data_clone,
+                            &mut self.selected_subject_idx,
+                            &mut actions,
+                        ),
+                        Screen::Matrix => matrix::render_matrix(
+                            ui,
+                            &data_clone,
+                            &mut self.search_text,
+                            &mut self.matrix_mode,
+                            &mut self.matrix_only_risk,
+                            &mut actions,
+                        ),
+                        Screen::Temporal => temporal::render_temporal(
+                            ui,
+                            &data_clone,
+                            &mut self.temporal_subtab,
+                            &mut self.selected_day_iso,
+                            &mut actions,
+                        ),
+                        Screen::StudentsTuition => students_tuition::render_students_tuition(
+                            ui,
+                            &data_clone,
+                            &mut self.search_text,
+                            &mut self.alert_filter,
+                            &mut actions,
+                        ),
+                        Screen::Notebook => notebook::render_notebook(
+                            ui,
+                            &self.db,
+                            &data_clone,
+                            &mut self.notebook_subtab,
+                            &mut self.nb_form,
+                            &mut actions,
+                        ),
+                        Screen::Account => {}
+                    });
+            });
+
+        // Xử lý các action phát sinh từ UI
+        let mut need_reload = false;
+        let mut reopen_sid: Option<(i64, Option<String>)> = None;
+        for act in actions {
+            match act {
+                UiAction::OpenInspector(sid, subj) => {
+                    reopen_sid = Some((sid, subj));
+                }
+                UiAction::CopyText(txt) => {
+                    ctx.copy_text(txt);
+                    self.set_toast("Đã sao chép tin nhắn Zalo vào bộ nhớ tạm!", false, now);
+                }
+                UiAction::UpdateTuition(sid, status, reason) => {
+                    if let Some(cid) = self.selected_class_id {
+                        let _ = self
+                            .db
+                            .upsert_tuition(cid, sid, &self.selected_month, &status, &reason);
+                        self.set_toast("Đã cập nhật trạng thái học phí.", false, now);
+                        need_reload = true;
+                    }
+                }
+                UiAction::ReloadData => {
+                    need_reload = true;
+                }
+                UiAction::Toast(msg, is_err) => {
+                    self.set_toast(msg, is_err, now);
+                }
+            }
+        }
+        if need_reload {
+            self.reload_data();
+            if let Some(d) = &self.inspector_detail {
+                let sid = d.profile.id;
+                let fsub = self.inspector_focus_subject.clone();
+                self.open_inspector(sid, fsub);
+            }
+        }
+        if let Some((sid, subj)) = reopen_sid {
+            self.open_inspector(sid, subj);
+        }
+    }
+}

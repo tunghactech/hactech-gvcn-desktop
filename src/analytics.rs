@@ -985,3 +985,522 @@ pub fn build_student_detail_payload(db: &Database, student_id: i64) -> Result<St
         conducts,
     })
 }
+
+/// Tổng hợp toàn diện 4 trục giám sát GVCN v2.0 (Lớp ↔ Môn học ↔ Ma trận SV×Môn ↔ Thời gian)
+pub fn build_class_full_analytics(
+    db: &Database,
+    class_id: Option<i64>,
+    date_mode: &str,
+    month_code: Option<&str>,
+    date_from: Option<&str>,
+    date_to: Option<&str>,
+) -> Result<ClassFullAnalytics> {
+    let dashboard = build_dashboard_payload(db, class_id, date_mode, month_code, date_from, date_to)?;
+
+    let Some(cls) = dashboard.selected_class.as_ref() else {
+        return Ok(ClassFullAnalytics {
+            dashboard,
+            subjects: Vec::new(),
+            matrix: MatrixPayload::default(),
+            temporal: TemporalPayload::default(),
+            inbox: Vec::new(),
+            near_ban_count: 0,
+            class_attendance_rate: 100.0,
+            class_avg_score: 0.0,
+            student_risk_scores: HashMap::new(),
+            student_streaks: HashMap::new(),
+        });
+    };
+
+    let cid = cls.id;
+    let all_att = db.list_all_attendance_by_class(cid)?;
+    let all_subj_stats = db.list_subject_stats_by_class(cid)?;
+    let all_scores = db.list_scores_by_class(cid)?;
+
+    let stu_meta: HashMap<i64, (&str, &str)> = dashboard
+        .students
+        .iter()
+        .map(|s| (s.id, (s.code.as_str(), s.name.as_str())))
+        .collect();
+
+    // 1. Tính chuỗi ngày nghỉ liên tiếp (absence streak) cho từng SV
+    let mut att_by_stu_day: HashMap<i64, BTreeMap<String, (bool, bool, Vec<String>)>> = HashMap::new();
+    for ln in &all_att {
+        let day_ent = att_by_stu_day
+            .entry(ln.student_id)
+            .or_default()
+            .entry(ln.date.clone())
+            .or_insert_with(|| (false, false, Vec::new()));
+        if ln.status == "absent" {
+            day_ent.0 = true;
+            if !day_ent.2.contains(&ln.subject_name) {
+                day_ent.2.push(ln.subject_name.clone());
+            }
+        } else if ln.status == "present" || ln.status == "late" {
+            day_ent.1 = true;
+        }
+    }
+
+    let mut student_streaks: HashMap<i64, i32> = HashMap::new();
+    let mut streaks_list: Vec<StreakStudentAlert> = Vec::new();
+    for (sid, day_map) in &att_by_stu_day {
+        let mut streak = 0i32;
+        let mut last_abs_date = String::new();
+        let mut streak_subjs: Vec<String> = Vec::new();
+        for (d_iso, (has_abs, has_pres, subjs)) in day_map.iter().rev() {
+            if *has_abs && !*has_pres {
+                if last_abs_date.is_empty() {
+                    last_abs_date = fmt_vn_date(d_iso);
+                }
+                streak += 1;
+                for s in subjs {
+                    if !streak_subjs.contains(s) {
+                        streak_subjs.push(s.clone());
+                    }
+                }
+            } else if *has_pres {
+                break;
+            }
+        }
+        student_streaks.insert(*sid, streak);
+        if streak >= 2 {
+            if let Some((code, name)) = stu_meta.get(sid) {
+                streaks_list.push(StreakStudentAlert {
+                    student_id: *sid,
+                    code: (*code).to_string(),
+                    name: (*name).to_string(),
+                    streak_days: streak,
+                    last_absent_date: last_abs_date,
+                    subjects: streak_subjs.join(", "),
+                });
+            }
+        }
+    }
+    streaks_list.sort_by(|a, b| b.streak_days.cmp(&a.streak_days).then_with(|| a.name.cmp(&b.name)));
+
+    // 2. Tính Điểm Rủi ro Sớm (0-100) + Đếm SV cận ngưỡng 15-19.9% + Chuyên cần & ĐTB lớp
+    let mut student_risk_scores: HashMap<i64, i32> = HashMap::new();
+    let mut near_ban_count = 0usize;
+    let mut sum_att_rate = 0.0f64;
+    let mut sum_score = 0.0f64;
+    let mut cnt_score = 0usize;
+
+    for st in &dashboard.students {
+        let streak = *student_streaks.get(&st.id).unwrap_or(&0);
+        let streak_pt = ((streak.min(4) as f64) / 4.0) * 40.0;
+        let abs_pt = ((st.max_subject_absence_rate.min(25.0)) / 25.0) * 30.0;
+        let score_pt = if st.avg_score > 0.0 && st.avg_score < 5.0 {
+            ((5.0 - st.avg_score) / 5.0) * 20.0
+        } else {
+            0.0
+        };
+        let fee_pt = if st.tuition_status == "withdrawing" {
+            10.0
+        } else if st.tuition_status == "unpaid" {
+            7.0
+        } else {
+            0.0
+        };
+        let risk = (streak_pt + abs_pt + score_pt + fee_pt).round().clamp(0.0, 100.0) as i32;
+        student_risk_scores.insert(st.id, risk);
+
+        if !st.has_ban_risk && st.max_subject_absence_rate >= 15.0 {
+            near_ban_count += 1;
+        }
+        sum_att_rate += st.attendance_rate;
+        if st.avg_score > 0.0 {
+            sum_score += st.avg_score;
+            cnt_score += 1;
+        }
+    }
+    let class_attendance_rate = if !dashboard.students.is_empty() {
+        ((sum_att_rate / dashboard.students.len() as f64) * 10.0).round() / 10.0
+    } else {
+        100.0
+    };
+    let class_avg_score = if cnt_score > 0 {
+        ((sum_score / cnt_score as f64) * 10.0).round() / 10.0
+    } else {
+        0.0
+    };
+
+    // 3. Góc nhìn theo Môn học & Ma trận SV × Môn
+    let mut subject_names_set: BTreeSet<String> = BTreeSet::new();
+    let mut subj_code_map: HashMap<String, String> = HashMap::new();
+    let mut stat_by_stu_subj: HashMap<(i64, String), &SubjectStat> = HashMap::new();
+    for ss in &all_subj_stats {
+        subject_names_set.insert(ss.subject_name.clone());
+        if !ss.subject_code.is_empty() {
+            subj_code_map.insert(ss.subject_name.clone(), ss.subject_code.clone());
+        }
+        stat_by_stu_subj.insert((ss.student_id, ss.subject_name.clone()), ss);
+    }
+
+    let mut score_by_stu_subj: HashMap<(i64, String), &StudentScore> = HashMap::new();
+    for sc in &all_scores {
+        subject_names_set.insert(sc.subject_name.clone());
+        if !sc.subject_code.is_empty() {
+            subj_code_map
+                .entry(sc.subject_name.clone())
+                .or_insert_with(|| sc.subject_code.clone());
+        }
+        score_by_stu_subj.insert((sc.student_id, sc.subject_name.clone()), sc);
+    }
+
+    let subject_names: Vec<String> = subject_names_set.into_iter().collect();
+    let mut subjects_summary: Vec<SubjectClassSummary> = Vec::new();
+    let mut subject_totals: Vec<i32> = Vec::new();
+
+    for sname in &subject_names {
+        let mut max_sched = 0i32;
+        let mut tot_abs = 0i32;
+        let mut tot_possible = 0i32;
+        let mut ban_cnt = 0usize;
+        let mut near_cnt = 0usize;
+        let mut mt_vals = Vec::new();
+        let mut fin_vals = Vec::new();
+        let mut fail_cnt = 0usize;
+        let mut d_lt5 = 0usize;
+        let mut d_5_69 = 0usize;
+        let mut d_7_84 = 0usize;
+        let mut d_85_10 = 0usize;
+        let mut entries: Vec<SubjectStudentEntry> = Vec::new();
+
+        for st in &dashboard.students {
+            let ss = stat_by_stu_subj.get(&(st.id, sname.clone())).copied();
+            let sc = score_by_stu_subj.get(&(st.id, sname.clone())).copied();
+
+            let tot_s = ss.map(|x| x.total_schedules).unwrap_or(0);
+            let n_abs = ss.map(|x| x.num_absences).unwrap_or(0);
+            let rate = ss.map(|x| x.absence_rate).unwrap_or(0.0);
+            let is_ban = rate >= 20.0;
+            let is_near = !is_ban && rate >= 15.0;
+
+            if tot_s > max_sched {
+                max_sched = tot_s;
+            }
+            tot_abs += n_abs;
+            tot_possible += tot_s;
+            if is_ban {
+                ban_cnt += 1;
+            } else if is_near {
+                near_cnt += 1;
+            }
+
+            let mt_t = sc.and_then(|x| x.midterm_theory_score);
+            let mt_p = sc.and_then(|x| x.midterm_practice_score);
+            let fin = sc.filter(|x| x.has_final_score).and_then(|x| x.subject_score);
+            let passed = sc
+                .map(|x| !x.has_final_score || (x.passed_theory && x.passed_practice))
+                .unwrap_or(true);
+
+            let best_mt = match (mt_t, mt_p) {
+                (Some(a), Some(b)) => Some(((a + b) / 2.0 * 10.0).round() / 10.0),
+                (Some(a), None) => Some(a),
+                (None, Some(b)) => Some(b),
+                _ => None,
+            };
+            if let Some(v) = best_mt {
+                mt_vals.push(v);
+            }
+            if let Some(v) = fin {
+                fin_vals.push(v);
+                if !passed || v < 5.0 {
+                    fail_cnt += 1;
+                }
+            }
+            let dist_val = fin.or(best_mt);
+            if let Some(v) = dist_val {
+                if v < 5.0 {
+                    d_lt5 += 1;
+                } else if v < 7.0 {
+                    d_5_69 += 1;
+                } else if v < 8.5 {
+                    d_7_84 += 1;
+                } else {
+                    d_85_10 += 1;
+                }
+            }
+
+            entries.push(SubjectStudentEntry {
+                student_id: st.id,
+                student_code: st.code.clone(),
+                student_name: st.name.clone(),
+                total_schedules: tot_s,
+                num_absences: n_abs,
+                absence_rate: rate,
+                is_ban_risk: is_ban,
+                is_near_ban: is_near,
+                midterm_t: mt_t,
+                midterm_p: mt_p,
+                final_score: fin,
+                passed,
+            });
+        }
+
+        entries.sort_by(|a, b| {
+            b.absence_rate
+                .partial_cmp(&a.absence_rate)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.student_name.cmp(&b.student_name))
+        });
+
+        let cls_cc = if tot_possible > 0 {
+            ((((tot_possible - tot_abs).max(0) as f64) / tot_possible as f64) * 1000.0).round() / 10.0
+        } else {
+            100.0
+        };
+        let avg_mt = if !mt_vals.is_empty() {
+            Some(((mt_vals.iter().sum::<f64>() / mt_vals.len() as f64) * 10.0).round() / 10.0)
+        } else {
+            None
+        };
+        let avg_fin = if !fin_vals.is_empty() {
+            Some(((fin_vals.iter().sum::<f64>() / fin_vals.len() as f64) * 10.0).round() / 10.0)
+        } else {
+            None
+        };
+
+        subject_totals.push(max_sched);
+        subjects_summary.push(SubjectClassSummary {
+            subject_code: subj_code_map.get(sname).cloned().unwrap_or_default(),
+            subject_name: sname.clone(),
+            max_schedules: max_sched,
+            total_absences: tot_abs,
+            class_attendance_rate: cls_cc,
+            ban_risk_count: ban_cnt,
+            near_ban_count: near_cnt,
+            avg_midterm: avg_mt,
+            avg_final: avg_fin,
+            fail_count: fail_cnt,
+            dist_lt5: d_lt5,
+            dist_5_69: d_5_69,
+            dist_7_84: d_7_84,
+            dist_85_10: d_85_10,
+            students: entries,
+        });
+    }
+
+    // Sắp xếp môn học: môn có nhiều SV cấm thi / vắng nhiều lên đầu
+    subjects_summary.sort_by(|a, b| {
+        b.ban_risk_count
+            .cmp(&a.ban_risk_count)
+            .then_with(|| b.total_absences.cmp(&a.total_absences))
+            .then_with(|| a.subject_name.cmp(&b.subject_name))
+    });
+
+    // Ma trận SV × Môn (cột theo thứ tự subjects_summary đã sắp)
+    let ordered_subjs: Vec<String> = subjects_summary.iter().map(|s| s.subject_name.clone()).collect();
+    let ordered_totals: Vec<i32> = subjects_summary.iter().map(|s| s.max_schedules).collect();
+    let mut matrix_rows: Vec<MatrixStudentRow> = Vec::with_capacity(dashboard.students.len());
+
+    for st in &dashboard.students {
+        let mut cells = Vec::with_capacity(ordered_subjs.len());
+        for sname in &ordered_subjs {
+            let ss = stat_by_stu_subj.get(&(st.id, sname.clone())).copied();
+            let sc = score_by_stu_subj.get(&(st.id, sname.clone())).copied();
+            let tot_s = ss.map(|x| x.total_schedules).unwrap_or(0);
+            let n_abs = ss.map(|x| x.num_absences).unwrap_or(0);
+            let rate = ss.map(|x| x.absence_rate).unwrap_or(0.0);
+            let mt = sc.and_then(|x| x.midterm_theory_score.or(x.midterm_practice_score));
+            let fin = sc.filter(|x| x.has_final_score).and_then(|x| x.subject_score);
+            let passed = sc
+                .map(|x| !x.has_final_score || (x.passed_theory && x.passed_practice))
+                .unwrap_or(true);
+            cells.push(MatrixCell {
+                subject_name: sname.clone(),
+                total_schedules: tot_s,
+                num_absences: n_abs,
+                absence_rate: rate,
+                is_ban_risk: rate >= 20.0,
+                is_near_ban: rate >= 15.0 && rate < 20.0,
+                midterm_score: mt,
+                final_score: fin,
+                passed,
+            });
+        }
+        matrix_rows.push(MatrixStudentRow {
+            student_id: st.id,
+            code: st.code.clone(),
+            name: st.name.clone(),
+            alert_level: st.alert_level.clone(),
+            attendance_rate: st.attendance_rate,
+            avg_score: st.avg_score,
+            risk_score: *student_risk_scores.get(&st.id).unwrap_or(&0),
+            streak_days: *student_streaks.get(&st.id).unwrap_or(&0),
+            cells,
+        });
+    }
+
+    // 4. Trục Thời gian (Heatmap ngày + Xu hướng tuần + Xu hướng tháng)
+    let mut day_map: BTreeMap<String, DayHeatmapEntry> = BTreeMap::new();
+    let mut week_map: BTreeMap<String, (usize, usize)> = BTreeMap::new(); // (present+excused, absent)
+    let mut month_map: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+
+    for ln in &all_att {
+        let nd = NaiveDate::parse_from_str(&ln.date, "%Y-%m-%d").ok();
+        let entry = day_map.entry(ln.date.clone()).or_insert_with(|| DayHeatmapEntry {
+            date: ln.date.clone(),
+            date_vn: fmt_vn_date(&ln.date),
+            weekday: nd.map(weekday_vn).unwrap_or("").to_string(),
+            month_code: ln.month_code.clone(),
+            absent_count: 0,
+            excused_count: 0,
+            late_count: 0,
+            present_count: 0,
+            lines: Vec::new(),
+        });
+        match ln.status.as_str() {
+            "absent" => entry.absent_count += 1,
+            "excused" => entry.excused_count += 1,
+            "late" => entry.late_count += 1,
+            "present" => entry.present_count += 1,
+            _ => {}
+        }
+        if ln.status != "present" {
+            let (sc, sn) = stu_meta
+                .get(&ln.student_id)
+                .copied()
+                .unwrap_or(("", ""));
+            entry.lines.push(AttendanceLineDto {
+                id: ln.id,
+                student_id: ln.student_id,
+                student_code: sc.to_string(),
+                student_name: sn.to_string(),
+                date: ln.date.clone(),
+                date_vn: fmt_vn_date(&ln.date),
+                weekday: nd.map(weekday_vn).unwrap_or("").to_string(),
+                month_code: ln.month_code.clone(),
+                week_key: nd
+                    .map(|d| format!("{}-W{:02}", d.iso_week().year(), d.iso_week().week()))
+                    .unwrap_or_default(),
+                week_label: ln.week_label.clone(),
+                subject_name: ln.subject_name.clone(),
+                lecturer: ln.lecturer.clone(),
+                period_text: ln.period_text.clone(),
+                status: ln.status.clone(),
+                status_label: status_label_vn(&ln.status).to_string(),
+            });
+        }
+
+        if let Some(d) = nd {
+            let wk = format!("{}-W{:02}", d.iso_week().year(), d.iso_week().week());
+            let w_ent = week_map.entry(wk).or_insert((0, 0));
+            if ln.status == "absent" {
+                w_ent.1 += 1;
+            } else {
+                w_ent.0 += 1;
+            }
+        }
+        if !ln.month_code.is_empty() {
+            let m_ent = month_map.entry(ln.month_code.clone()).or_insert((0, 0));
+            if ln.status == "absent" {
+                m_ent.1 += 1;
+            } else {
+                m_ent.0 += 1;
+            }
+        }
+    }
+
+    let mut days: Vec<DayHeatmapEntry> = day_map.into_values().collect();
+    days.reverse();
+
+    let to_trend = |map: BTreeMap<String, (usize, usize)>| -> Vec<ClassTrendPoint> {
+        map.into_iter()
+            .map(|(label, (pres, abs))| {
+                let tot = pres + abs;
+                let rate = if tot > 0 {
+                    ((pres as f64 / tot as f64) * 1000.0).round() / 10.0
+                } else {
+                    100.0
+                };
+                ClassTrendPoint {
+                    label,
+                    attendance_rate: rate,
+                    absent_turns: abs,
+                    present_turns: pres,
+                }
+            })
+            .collect()
+    };
+
+    let temporal = TemporalPayload {
+        days,
+        weekly_trend: to_trend(week_map),
+        monthly_trend: to_trend(month_map),
+        streaks: streaks_list.clone(),
+    };
+
+    // 5. Hàng đợi việc cần làm hôm nay (Action Inbox)
+    let mut inbox: Vec<ActionInboxItem> = Vec::new();
+    let abs_today_stus: Vec<&StudentRowDto> = dashboard
+        .students
+        .iter()
+        .filter(|s| s.absent_today > 0)
+        .collect();
+    if !abs_today_stus.is_empty() {
+        let names: Vec<&str> = abs_today_stus.iter().take(4).map(|s| s.name.as_str()).collect();
+        inbox.push(ActionInboxItem {
+            severity: "critical".to_string(),
+            title: format!("{} SV vắng không phép HÔM NAY", abs_today_stus.len()),
+            detail: format!("Gồm: {}", names.join(", ")),
+            student_id: abs_today_stus.first().map(|s| s.id),
+        });
+    }
+    for s in streaks_list.iter().take(3) {
+        inbox.push(ActionInboxItem {
+            severity: if s.streak_days >= 3 { "critical" } else { "warning" }.to_string(),
+            title: format!("{} nghỉ liên tiếp {} ngày", s.name, s.streak_days),
+            detail: format!("Gần nhất {} — Môn: {}", s.last_absent_date, s.subjects),
+            student_id: Some(s.student_id),
+        });
+    }
+    if near_ban_count > 0 {
+        inbox.push(ActionInboxItem {
+            severity: "warning".to_string(),
+            title: format!("{} SV cận ngưỡng cấm thi (15% – 19.9%)", near_ban_count),
+            detail: "Cần nhắc nhở & gọi phụ huynh trước khi chạm mốc 20%.".to_string(),
+            student_id: dashboard
+                .students
+                .iter()
+                .find(|s| !s.has_ban_risk && s.max_subject_absence_rate >= 15.0)
+                .map(|s| s.id),
+        });
+    }
+    if dashboard.kpi.tuition_unpaid_count > 0 {
+        inbox.push(ActionInboxItem {
+            severity: "warning".to_string(),
+            title: format!(
+                "{} SV chưa hoàn thành học phí tháng {}",
+                dashboard.kpi.tuition_unpaid_count, dashboard.selected_month
+            ),
+            detail: "Kiểm tra tab Học phí để cập nhật lý do và liên hệ gia đình.".to_string(),
+            student_id: None,
+        });
+    }
+    if dashboard.meeting_records.is_empty() {
+        inbox.push(ActionInboxItem {
+            severity: "info".to_string(),
+            title: "Chưa có Biên bản Họp lớp (BB_HOP_LOP)".to_string(),
+            detail: "Bổ sung trước khi xuất Sổ tay GVCN cuối tháng BM 00–07.".to_string(),
+            student_id: None,
+        });
+    }
+
+    Ok(ClassFullAnalytics {
+        dashboard,
+        subjects: subjects_summary,
+        matrix: MatrixPayload {
+            subjects: ordered_subjs,
+            subject_totals: ordered_totals,
+            rows: matrix_rows,
+        },
+        temporal,
+        inbox,
+        near_ban_count,
+        class_attendance_rate,
+        class_avg_score,
+        student_risk_scores,
+        student_streaks,
+    })
+}
