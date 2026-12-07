@@ -65,23 +65,66 @@ pub fn render_notebook(
     }
 
     theme::card_frame().show(ui, |ui| {
-        ui.horizontal(|ui| {
-            ui.label(
-                RichText::new("Sổ tay Cuối tháng GVCN (BM 04 – BM 07)")
-                    .size(15.0)
-                    .strong()
-                    .color(BRAND),
+        ui.label(
+            RichText::new(format!(
+                "Checklist hoàn thiện Sổ tay GVCN Tháng {} (BM 00 – BM 07)",
+                data.dashboard.selected_month
+            ))
+            .size(14.5)
+            .strong()
+            .color(BRAND),
+        );
+        ui.add_space(4.0);
+        let k = &data.dashboard.kpi;
+        ui.horizontal_wrapped(|ui| {
+            theme::badge(
+                ui,
+                &format!("✓ Danh sách lớp: {} sinh viên", k.student_count),
+                SUCCESS,
+                SUCCESS_BG,
             );
-            ui.separator();
+            if k.tuition_unpaid_count == 0 {
+                theme::badge(ui, "✓ Học phí tháng: Đã hoàn thành 100%", SUCCESS, SUCCESS_BG);
+            } else {
+                theme::badge(
+                    ui,
+                    &format!("! Học phí tháng: Còn {} em chưa đóng", k.tuition_unpaid_count),
+                    WARN,
+                    WARN_BG,
+                );
+            }
+            if !data.dashboard.contact_logs.is_empty() {
+                theme::badge(
+                    ui,
+                    &format!("✓ Nhật ký gọi phụ huynh: {} lượt", data.dashboard.contact_logs.len()),
+                    SUCCESS,
+                    SUCCESS_BG,
+                );
+            } else {
+                theme::badge(ui, "! Nhật ký gọi phụ huynh: Chưa ghi lượt nào", WARN, WARN_BG);
+            }
+            if !data.dashboard.meeting_records.is_empty() {
+                theme::badge(
+                    ui,
+                    &format!("✓ Biên bản họp lớp: {} buổi", data.dashboard.meeting_records.len()),
+                    SUCCESS,
+                    SUCCESS_BG,
+                );
+            } else {
+                theme::badge(ui, "! Biên bản họp lớp: Chưa nhập", DANGER, DANGER_BG);
+            }
+        });
+        ui.add_space(8.0);
+        ui.horizontal_wrapped(|ui| {
             ui.selectable_value(
                 subtab,
                 0,
-                format!("Liên hệ PH & Phản ánh ({})", data.dashboard.contact_logs.len()),
+                format!("Nhật ký gọi Phụ huynh ({})", data.dashboard.contact_logs.len()),
             );
             ui.selectable_value(
                 subtab,
                 1,
-                format!("Vi phạm & Khen thưởng ({})", data.dashboard.conduct_records.len()),
+                format!("Vi phạm – Khen thưởng ({})", data.dashboard.conduct_records.len()),
             );
             ui.selectable_value(
                 subtab,
@@ -91,7 +134,7 @@ pub fn render_notebook(
             ui.selectable_value(
                 subtab,
                 3,
-                format!("Thay đổi TT SV ({})", data.dashboard.info_changes.len()),
+                format!("Thay đổi thông tin SV ({})", data.dashboard.info_changes.len()),
             );
         });
     });

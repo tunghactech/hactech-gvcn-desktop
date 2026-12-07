@@ -1,29 +1,95 @@
-use egui::{Color32, RichText, ScrollArea, Ui};
+use egui::{Color32, RichText, Rounding, ScrollArea, Stroke, Ui};
 use egui_extras::{Column, TableBuilder};
-use egui_plot::{Line, Plot, PlotPoints};
 
-use crate::models::ClassFullAnalytics;
+use crate::models::{ClassFullAnalytics, StudentRowDto};
 use crate::ui::theme::{self, *};
 use crate::ui::UiAction;
+
+fn build_student_conclusion(st: &StudentRowDto, streak: i32) -> (String, Color32, Color32) {
+    if st.study_status == "withdrawing" || st.tuition_status == "withdrawing" {
+        return (
+            "Đang làm thủ tục xin rút học phí / bảo lưu".to_string(),
+            DANGER,
+            DANGER_BG,
+        );
+    }
+    if st.has_ban_risk {
+        return (
+            format!("Nguy cơ cấm thi: {}", st.ban_risk_subjects),
+            DANGER,
+            DANGER_BG,
+        );
+    }
+    if streak >= 3 {
+        return (
+            format!("Nghỉ liền {} ngày học gần đây — cần gọi gia đình ngay", streak),
+            DANGER,
+            DANGER_BG,
+        );
+    }
+    if st.absent_semester >= 10 {
+        return (
+            format!("Đã nghỉ {} buổi từ đầu kỳ (rất nhiều)", st.absent_semester),
+            DANGER,
+            DANGER_BG,
+        );
+    }
+    if st.max_subject_absence_rate >= 15.0 {
+        return (
+            format!(
+                "Sắp chạm ngưỡng cấm thi ({:.0}%) — nhắc đi học đủ",
+                st.max_subject_absence_rate
+            ),
+            WARN,
+            WARN_BG,
+        );
+    }
+    if streak >= 2 {
+        return (
+            format!("Nghỉ liên tiếp {} ngày gần đây", streak),
+            WARN,
+            WARN_BG,
+        );
+    }
+    if st.tuition_status == "unpaid" {
+        return (
+            format!("Chưa đóng học phí ({})", if st.tuition_reason.is_empty() { "chưa có lý do" } else { &st.tuition_reason }),
+            WARN,
+            WARN_BG,
+        );
+    }
+    if st.absent_semester >= 3 {
+        return (
+            format!("Đã nghỉ {} buổi trong kỳ: {}", st.absent_semester, st.missed_subjects_summary),
+            WARN,
+            WARN_BG,
+        );
+    }
+    (
+        "Đi học ổn định".to_string(),
+        SUCCESS,
+        SUCCESS_BG,
+    )
+}
 
 pub fn render_overview(ui: &mut Ui, data: &ClassFullAnalytics, actions: &mut Vec<UiAction>) {
     let k = &data.dashboard.kpi;
 
-    // 5 Thẻ KPI tổng quan
+    // Hàng 1: 5 thẻ tổng quan bằng tiếng Việt rõ ràng
     ui.columns(5, |cols| {
         theme::kpi_card(
             &mut cols[0],
-            "Sĩ số Lớp",
-            &format!("{} SV", k.student_count),
-            &format!("Đi đủ 100%: {} SV", k.perfect_count),
+            "Sĩ số cả lớp",
+            &format!("{} sinh viên", k.student_count),
+            &format!("Đi học đủ 100%: {} em", k.perfect_count),
             TEXT_MAIN,
         );
         theme::kpi_card(
             &mut cols[1],
-            "Chuyên cần Lớp",
+            "Tỷ lệ đi học của lớp",
             &format!("{:.1}%", data.class_attendance_rate),
             &format!(
-                "Kỳ lọc: {} lượt vắng ({} SV)",
+                "Kỳ đang xem: {} lượt vắng ({} em)",
                 k.period_absent_turns, k.period_absent_students
             ),
             if data.class_attendance_rate >= 90.0 {
@@ -34,24 +100,24 @@ pub fn render_overview(ui: &mut Ui, data: &ClassFullAnalytics, actions: &mut Vec
         );
         theme::kpi_card(
             &mut cols[2],
-            "Báo động đỏ (Cấm thi)",
-            &format!("{} SV", k.critical_count),
-            "Vắng ≥10b / Môn ≥20% / Rút HP",
+            "Cần gọi phụ huynh ngay",
+            &format!("{} em", k.critical_count),
+            "Sắp/đã cấm thi ≥20% hoặc rút học phí",
             DANGER,
         );
         theme::kpi_card(
             &mut cols[3],
-            "Cận ngưỡng 15–19%",
-            &format!("{} SV", data.near_ban_count),
-            &format!("Cảnh báo chung: {} SV", k.warning_count),
+            "Sắp chạm ngưỡng cấm thi",
+            &format!("{} em", data.near_ban_count),
+            &format!("Tổng số em cần nhắc nhở: {} em", k.warning_count),
             WARN,
         );
         theme::kpi_card(
             &mut cols[4],
-            &format!("Học phí ({})", data.dashboard.selected_month),
-            &format!("{:.1}%", k.tuition_paid_rate),
+            &format!("Học phí tháng {}", data.dashboard.selected_month),
+            &format!("{}/{} em", k.tuition_paid_count, k.student_count),
             &format!(
-                "Chưa nộp/Rút: {} SV • ĐTB: {:.1}",
+                "Chưa đóng / Rút: {} em • Điểm TB: {:.1}",
                 k.tuition_unpaid_count, data.class_avg_score
             ),
             if k.tuition_unpaid_count == 0 {
@@ -64,58 +130,88 @@ pub fn render_overview(ui: &mut Ui, data: &ClassFullAnalytics, actions: &mut Vec
 
     ui.add_space(10.0);
 
-    // Hàng 2: Biểu đồ xu hướng chuyên cần theo Tuần (trái) + Hàng đợi việc cần làm hôm nay (phải)
+    // Hàng 2: So sánh 4 tuần gần nhất (dễ đọc hơn biểu đồ zigzag) + Việc cần xử lý hôm nay
     ui.columns(2, |cols| {
         theme::card_frame().show(&mut cols[0], |ui| {
-            ui.set_min_height(190.0);
+            ui.set_min_height(185.0);
             ui.label(
-                RichText::new("Xu hướng Tỷ lệ Chuyên cần cả lớp theo Tuần (%)")
+                RichText::new("Tình hình đi học 4 tuần gần nhất")
                     .size(14.0)
                     .strong()
                     .color(TEXT_MAIN),
             );
-            let pts: Vec<[f64; 2]> = data
-                .temporal
-                .weekly_trend
-                .iter()
-                .enumerate()
-                .map(|(i, p)| [i as f64, p.attendance_rate])
-                .collect();
-            if pts.is_empty() {
-                ui.add_space(40.0);
+            ui.label(
+                RichText::new("Giúp thầy/cô thấy ngay tuần này lớp đi học tốt hơn hay kém hơn tuần trước.")
+                    .size(11.5)
+                    .color(TEXT_MUTED),
+            );
+            ui.add_space(8.0);
+
+            let weeks = &data.temporal.weekly_trend;
+            if weeks.is_empty() {
                 ui.label(RichText::new("Chưa có dữ liệu điểm danh theo tuần.").color(TEXT_MUTED));
             } else {
-                let labels: Vec<String> = data
-                    .temporal
-                    .weekly_trend
-                    .iter()
-                    .map(|p| p.label.clone())
-                    .collect();
-                Plot::new("overview_weekly_cc")
-                    .height(155.0)
-                    .include_y(60.0)
-                    .include_y(102.0)
-                    .allow_drag(false)
-                    .allow_zoom(false)
-                    .x_axis_formatter(move |mark, _range| {
-                        let idx = mark.value.round() as usize;
-                        labels.get(idx).cloned().unwrap_or_default()
-                    })
-                    .show(ui, |plot_ui| {
-                        let line = Line::new(PlotPoints::from(pts))
-                            .name("Chuyên cần (%)")
-                            .color(BRAND)
-                            .width(2.5_f32);
-                        plot_ui.line(line);
-                    });
+                let start = weeks.len().saturating_sub(4);
+                let recent = &weeks[start..];
+                for (i, w) in recent.iter().enumerate() {
+                    let prev_rate = if i > 0 {
+                        Some(recent[i - 1].attendance_rate)
+                    } else if start > 0 {
+                        Some(weeks[start - 1].attendance_rate)
+                    } else {
+                        None
+                    };
+                    let diff_txt = match prev_rate {
+                        Some(pr) => {
+                            let d = w.attendance_rate - pr;
+                            if d > 0.2 {
+                                (format!("Tăng +{:.1}% so tuần trước", d), SUCCESS)
+                            } else if d < -0.2 {
+                                (format!("Giảm {:.1}% so tuần trước", d), DANGER)
+                            } else {
+                                ("Ổn định so tuần trước".to_string(), TEXT_MUTED)
+                            }
+                        }
+                        None => ("Tuần đầu ghi nhận".to_string(), TEXT_MUTED),
+                    };
+                    egui::Frame::none()
+                        .fill(Color32::from_rgb(0xF8, 0xFA, 0xFC))
+                        .stroke(Stroke::new(0.8_f32, BORDER))
+                        .rounding(Rounding::same(6.0))
+                        .inner_margin(egui::Margin::symmetric(10.0, 5.0))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.strong(&w.label);
+                                ui.label(
+                                    RichText::new(format!("• Đi học: {:.1}%", w.attendance_rate))
+                                        .strong()
+                                        .color(if w.attendance_rate >= 90.0 { SUCCESS } else { WARN }),
+                                );
+                                ui.label(
+                                    RichText::new(format!("(Vắng {} lượt)", w.absent_turns))
+                                        .size(11.5)
+                                        .color(TEXT_MUTED),
+                                );
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        ui.label(
+                                            RichText::new(diff_txt.0).size(11.5).color(diff_txt.1).strong(),
+                                        );
+                                    },
+                                );
+                            });
+                        });
+                    ui.add_space(4.0);
+                }
             }
         });
 
         theme::card_frame().show(&mut cols[1], |ui| {
-            ui.set_min_height(190.0);
+            ui.set_min_height(185.0);
             ui.label(
                 RichText::new(format!(
-                    "Hàng đợi Việc cần làm & Cảnh báo sớm ({})",
+                    "Việc cần xử lý hôm nay ({} việc)",
                     data.inbox.len()
                 ))
                 .size(14.0)
@@ -125,11 +221,11 @@ pub fn render_overview(ui: &mut Ui, data: &ClassFullAnalytics, actions: &mut Vec
             ui.add_space(4.0);
             ScrollArea::vertical()
                 .id_salt("overview_inbox")
-                .max_height(155.0)
+                .max_height(148.0)
                 .show(ui, |ui| {
                     if data.inbox.is_empty() {
                         ui.label(
-                            RichText::new("Tuyệt vời! Không có cảnh báo khẩn cấp nào hôm nay.")
+                            RichText::new("Tốt lắm! Hôm nay chưa có vấn đề khẩn cấp nào cần xử lý.")
                                 .color(SUCCESS),
                         );
                     } else {
@@ -141,7 +237,7 @@ pub fn render_overview(ui: &mut Ui, data: &ClassFullAnalytics, actions: &mut Vec
                             };
                             egui::Frame::none()
                                 .fill(bg)
-                                .rounding(egui::Rounding::same(6.0))
+                                .rounding(Rounding::same(6.0))
                                 .inner_margin(egui::Margin::symmetric(8.0, 6.0))
                                 .show(ui, |ui| {
                                     ui.horizontal(|ui| {
@@ -157,7 +253,7 @@ pub fn render_overview(ui: &mut Ui, data: &ClassFullAnalytics, actions: &mut Vec
                                             ui.with_layout(
                                                 egui::Layout::right_to_left(egui::Align::Center),
                                                 |ui| {
-                                                    if ui.small_button("Xem 360°").clicked() {
+                                                    if ui.small_button("Xem hồ sơ").clicked() {
                                                         actions.push(UiAction::OpenInspector(sid, None));
                                                     }
                                                 },
@@ -174,7 +270,7 @@ pub fn render_overview(ui: &mut Ui, data: &ClassFullAnalytics, actions: &mut Vec
 
     ui.add_space(10.0);
 
-    // Hàng 3: Top Sinh viên Rủi ro cao nhất
+    // Hàng 3: Danh sách sinh viên cần chú ý (bỏ số rủi ro 0/100, viết câu kết luận rõ ràng)
     theme::card_frame().show(ui, |ui| {
         let mut risky: Vec<_> = data
             .dashboard
@@ -183,7 +279,7 @@ pub fn render_overview(ui: &mut Ui, data: &ClassFullAnalytics, actions: &mut Vec
             .filter(|s| {
                 s.alert_level == "critical"
                     || s.alert_level == "warning"
-                    || *data.student_risk_scores.get(&s.id).unwrap_or(&0) >= 35
+                    || *data.student_streaks.get(&s.id).unwrap_or(&0) >= 2
             })
             .collect();
         risky.sort_by(|a, b| {
@@ -195,7 +291,7 @@ pub fn render_overview(ui: &mut Ui, data: &ClassFullAnalytics, actions: &mut Vec
         ui.horizontal(|ui| {
             ui.label(
                 RichText::new(format!(
-                    "Sinh viên Trọng điểm Cần theo dõi & Liên hệ Phụ huynh ({} SV)",
+                    "Sinh viên cần chú ý & Liên hệ Phụ huynh ({} em)",
                     risky.len()
                 ))
                 .size(14.0)
@@ -203,7 +299,7 @@ pub fn render_overview(ui: &mut Ui, data: &ClassFullAnalytics, actions: &mut Vec
                 .color(DANGER),
             );
             ui.label(
-                RichText::new("(Bấm vào tên hoặc nút 360° để mở Inspector bên phải)")
+                RichText::new("(Bấm vào tên sinh viên để mở Hồ sơ nhanh và mẫu tin nhắn gửi Phụ huynh)")
                     .size(11.5)
                     .color(TEXT_MUTED),
             );
@@ -212,7 +308,7 @@ pub fn render_overview(ui: &mut Ui, data: &ClassFullAnalytics, actions: &mut Vec
 
         if risky.is_empty() {
             ui.label(
-                RichText::new("Không có sinh viên nào ở mức Cảnh báo hoặc Báo động đỏ.")
+                RichText::new("Cả lớp đang đi học đều, không có em nào ở mức cảnh báo.")
                     .color(SUCCESS),
             );
             return;
@@ -222,25 +318,23 @@ pub fn render_overview(ui: &mut Ui, data: &ClassFullAnalytics, actions: &mut Vec
             .striped(true)
             .resizable(true)
             .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
-            .column(Column::initial(85.0).at_least(75.0))
-            .column(Column::initial(165.0).at_least(130.0))
-            .column(Column::initial(72.0))
-            .column(Column::initial(155.0))
-            .column(Column::remainder().at_least(160.0))
-            .column(Column::initial(175.0))
+            .column(Column::initial(88.0))
+            .column(Column::initial(165.0))
+            .column(Column::initial(185.0))
+            .column(Column::remainder().at_least(210.0))
+            .column(Column::initial(185.0))
             .header(26.0, |mut h| {
                 h.col(|ui| { ui.strong("Mã SV"); });
                 h.col(|ui| { ui.strong("Họ và tên"); });
-                h.col(|ui| { ui.strong("Rủi ro"); });
-                h.col(|ui| { ui.strong("Vắng (HN/Tuần/Tháng/Kỳ)"); });
-                h.col(|ui| { ui.strong("Môn báo động / Lý do"); });
-                h.col(|ui| { ui.strong("Thao tác nhanh"); });
+                h.col(|ui| { ui.strong("Tình hình nghỉ học"); });
+                h.col(|ui| { ui.strong("Vấn đề chính cần lưu ý"); });
+                h.col(|ui| { ui.strong("Liên hệ nhanh"); });
             })
             .body(|mut body| {
                 for st in risky {
-                    let risk = *data.student_risk_scores.get(&st.id).unwrap_or(&0);
                     let streak = *data.student_streaks.get(&st.id).unwrap_or(&0);
-                    body.row(30.0, |mut row| {
+                    let (conclusion, fg, bg) = build_student_conclusion(st, streak);
+                    body.row(32.0, |mut row| {
                         row.col(|ui| {
                             ui.label(RichText::new(&st.code).strong());
                         });
@@ -253,48 +347,34 @@ pub fn render_overview(ui: &mut Ui, data: &ClassFullAnalytics, actions: &mut Vec
                             }
                         });
                         row.col(|ui| {
-                            let (fg, bg) = if risk >= 70 || st.alert_level == "critical" {
-                                (DANGER, DANGER_BG)
+                            let txt = if st.absent_today > 0 {
+                                format!(
+                                    "Hôm nay nghỉ {} • Cả kỳ: {} buổi",
+                                    st.absent_today, st.absent_semester
+                                )
                             } else {
-                                (WARN, WARN_BG)
+                                format!(
+                                    "Tháng này: {} • Cả kỳ: {} buổi",
+                                    st.absent_month, st.absent_semester
+                                )
                             };
-                            theme::badge(ui, &format!("{}/100", risk), fg, bg);
-                        });
-                        row.col(|ui| {
-                            let txt = format!(
-                                "{} / {} / {} / {}b ({:.0}%)",
-                                st.absent_today,
-                                st.absent_week,
-                                st.absent_month,
-                                st.absent_semester,
-                                st.attendance_rate
+                            ui.label(
+                                RichText::new(txt)
+                                    .size(12.0)
+                                    .color(if st.absent_today > 0 { DANGER } else { TEXT_MAIN }),
                             );
-                            ui.label(RichText::new(txt).size(12.0));
                         });
                         row.col(|ui| {
-                            let mut info = if !st.ban_risk_subjects.is_empty() {
-                                st.ban_risk_subjects.clone()
-                            } else {
-                                st.missed_subjects_summary.clone()
-                            };
-                            if streak >= 2 {
-                                info = format!("[Nghỉ {} ngày liền] {}", streak, info);
-                            }
-                            let col = if st.has_ban_risk || streak >= 3 {
-                                DANGER
-                            } else {
-                                Color32::from_rgb(0x47, 0x55, 0x69)
-                            };
-                            ui.label(RichText::new(info).size(11.5).color(col));
+                            theme::badge(ui, &conclusion, fg, bg);
                         });
                         row.col(|ui| {
-                            if ui.small_button("360°").clicked() {
+                            if ui.small_button("Hồ sơ").clicked() {
                                 actions.push(UiAction::OpenInspector(st.id, None));
                             }
-                            if !st.zalo_url.is_empty() && ui.small_button("Zalo").clicked() {
+                            if !st.zalo_url.is_empty() && ui.small_button("Nhắn Zalo").clicked() {
                                 let _ = open::that(&st.zalo_url);
                             }
-                            if ui.small_button("Copy tin").clicked() {
+                            if ui.small_button("Chép tin").clicked() {
                                 actions.push(UiAction::CopyText(st.zalo_message.clone()));
                             }
                         });

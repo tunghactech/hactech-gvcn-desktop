@@ -18,6 +18,7 @@ use crate::excel::{export_bm00_07_monthly_excel, export_period_excel};
 use crate::models::{ClassFullAnalytics, StudentDetailPayload, SyncResult};
 use crate::qlgg::{sync_from_qlgg, today_vn};
 use crate::ui::theme::*;
+use crate::updater::{self, UpdateInfo};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
@@ -98,6 +99,14 @@ pub struct GvcnApp {
 
     // Toast
     pub toast_msg: Option<(String, bool, f64)>,
+
+    // Auto-Updater (GitHub Releases)
+    pub available_update: Option<UpdateInfo>,
+    pub update_dismissed: bool,
+    pub checking_update: bool,
+    pub applying_update: bool,
+    pub update_check_rx: Option<Receiver<Result<Option<UpdateInfo>, String>>>,
+    pub update_apply_rx: Option<Receiver<Result<(bool, String), String>>>,
 }
 
 impl GvcnApp {
@@ -125,7 +134,7 @@ impl GvcnApp {
             alert_filter: "all".to_string(),
             data: None,
             selected_subject_idx: 0,
-            matrix_mode: MatrixCellMode::Both,
+            matrix_mode: MatrixCellMode::AttendanceOnly,
             matrix_only_risk: false,
             temporal_subtab: 0,
             selected_day_iso: None,
@@ -153,6 +162,12 @@ impl GvcnApp {
             syncing: false,
             sync_rx: None,
             toast_msg: None,
+            available_update: None,
+            update_dismissed: false,
+            checking_update: false,
+            applying_update: false,
+            update_check_rx: None,
+            update_apply_rx: None,
         };
         app.reload_data();
         let has_classes = app
@@ -161,6 +176,7 @@ impl GvcnApp {
             .map(|d| !d.dashboard.classes.is_empty())
             .unwrap_or(false);
         app.is_logged_in = has_saved_session && has_classes;
+        app.trigger_update_check(&cc.egui_ctx, true);
         app
     }
 
@@ -203,6 +219,41 @@ impl GvcnApp {
             self.inspector_focus_subject = focus_subject;
             self.inspector_open = true;
         }
+    }
+
+    pub fn trigger_update_check(&mut self, ctx: &Context, silent: bool) {
+        if self.checking_update {
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        self.update_check_rx = Some(rx);
+        self.checking_update = true;
+        if !silent {
+            self.update_dismissed = false;
+        }
+        let repaint_ctx = ctx.clone();
+        self.rt.spawn(async move {
+            let res = updater::check_for_update().await.map_err(|e| e.to_string());
+            let _ = tx.send(res);
+            repaint_ctx.request_repaint();
+        });
+    }
+
+    pub fn trigger_apply_update(&mut self, ctx: &Context, url: String) {
+        if self.applying_update {
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        self.update_apply_rx = Some(rx);
+        self.applying_update = true;
+        let repaint_ctx = ctx.clone();
+        self.rt.spawn(async move {
+            let res = updater::download_and_apply_update(&url)
+                .await
+                .map_err(|e| e.to_string());
+            let _ = tx.send(res);
+            repaint_ctx.request_repaint();
+        });
     }
 
     pub fn trigger_sync(&mut self, ctx: &Context) {
@@ -303,7 +354,7 @@ impl GvcnApp {
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(
-                        RichText::new("HACTECH GVCN v2.1.1")
+                        RichText::new(format!("HACTECH GVCN v{}", updater::CURRENT_VERSION))
                             .color(Color32::WHITE)
                             .strong()
                             .size(15.5),
@@ -468,11 +519,11 @@ impl GvcnApp {
                 ui.add_space(6.0);
 
                 let nav_items = [
-                    (Screen::Overview, "Tổng quan Lớp"),
-                    (Screen::Subjects, "Theo Môn học"),
-                    (Screen::Matrix, "Ma trận SV × Môn"),
-                    (Screen::Temporal, "Lịch & Xu hướng"),
-                    (Screen::StudentsTuition, "Sinh viên & Học phí"),
+                    (Screen::Overview, "Tổng quan & Việc hôm nay"),
+                    (Screen::Subjects, "Tình hình từng Môn học"),
+                    (Screen::Matrix, "Sổ Chuyên cần & Điểm"),
+                    (Screen::Temporal, "Theo dõi Ngày–Tuần–Tháng"),
+                    (Screen::StudentsTuition, "Danh sách SV & Học phí"),
                     (Screen::Notebook, "Sổ tay Cuối tháng"),
                 ];
 
@@ -509,6 +560,24 @@ impl GvcnApp {
                 .min_size(Vec2::new(165.0, 34.0));
                 if ui.add(acc_btn).clicked() {
                     self.show_login_modal = true;
+                }
+
+                ui.add_space(6.0);
+                let upd_lbl = if self.checking_update {
+                    "Đang kiểm tra bản mới..."
+                } else {
+                    "Kiểm tra cập nhật"
+                };
+                if ui
+                    .add_enabled(
+                        !self.checking_update,
+                        egui::Button::new(RichText::new(upd_lbl).size(12.0).color(INFO))
+                            .fill(Color32::TRANSPARENT)
+                            .min_size(Vec2::new(165.0, 28.0)),
+                    )
+                    .clicked()
+                {
+                    self.trigger_update_check(ctx, false);
                 }
 
                 if let Some(d) = &self.data {
@@ -823,6 +892,36 @@ impl eframe::App for GvcnApp {
             }
         }
 
+        // Nhận kết quả kiểm tra cập nhật nền
+        if let Some(rx) = &self.update_check_rx {
+            if let Ok(res) = rx.try_recv() {
+                self.checking_update = false;
+                self.update_check_rx = None;
+                if let Ok(Some(info)) = res {
+                    self.available_update = Some(info);
+                }
+            }
+        }
+
+        // Nhận kết quả tải & áp dụng bản cập nhật
+        if let Some(rx) = &self.update_apply_rx {
+            if let Ok(res) = rx.try_recv() {
+                self.applying_update = false;
+                self.update_apply_rx = None;
+                match res {
+                    Ok((should_close, msg)) => {
+                        self.set_toast(msg, false, now);
+                        if should_close {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+                    }
+                    Err(e) => {
+                        self.set_toast(format!("Lỗi cập nhật: {}", e), true, now);
+                    }
+                }
+            }
+        }
+
         // Nếu chưa đăng nhập → Hiện Trang Đăng nhập QLGG đầu tiên (căn giữa toàn cửa sổ)
         if !self.is_logged_in {
             self.render_fullscreen_login(ctx);
@@ -880,6 +979,51 @@ impl eframe::App for GvcnApp {
         egui::CentralPanel::default()
             .frame(egui::Frame::none().fill(BG_APP).inner_margin(Margin::same(12.0)))
             .show(ctx, |ui| {
+                // Banner thông báo phiên bản mới (Auto-Update 1-click)
+                if !self.update_dismissed {
+                    if let Some(upd) = self.available_update.clone() {
+                        egui::Frame::none()
+                            .fill(INFO_BG)
+                            .stroke(Stroke::new(1.0_f32, INFO))
+                            .rounding(Rounding::same(6.0))
+                            .inner_margin(Margin::symmetric(10.0, 7.0))
+                            .show(ui, |ui| {
+                                ui.horizontal_wrapped(|ui| {
+                                    let first_note = upd.notes.lines().next().unwrap_or("").trim();
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "Đã có phiên bản mới {} (hiện tại: v{})",
+                                            upd.latest_version,
+                                            updater::CURRENT_VERSION
+                                        ))
+                                        .color(INFO)
+                                        .strong()
+                                        .size(12.5),
+                                    )
+                                    .on_hover_text(first_note);
+                                    if self.applying_update {
+                                        ui.spinner();
+                                        ui.label(RichText::new("Đang tải bản mới...").color(INFO));
+                                    } else {
+                                        if ui
+                                            .add(theme::primary_button("Cập nhật ngay"))
+                                            .clicked()
+                                        {
+                                            self.trigger_apply_update(ctx, upd.download_url.clone());
+                                        }
+                                        if ui.small_button("Xem chi tiết").clicked() {
+                                            let _ = open::that(&upd.release_page);
+                                        }
+                                        if ui.small_button("Để sau").clicked() {
+                                            self.update_dismissed = true;
+                                        }
+                                    }
+                                });
+                            });
+                        ui.add_space(8.0);
+                    }
+                }
+
                 // Toast banner nếu có
                 if let Some((msg, is_err, _)) = &self.toast_msg {
                     let (fg, bg) = if *is_err {
@@ -1020,7 +1164,7 @@ mod tests {
             alert_filter: "all".to_string(),
             data: None,
             selected_subject_idx: 0,
-            matrix_mode: MatrixCellMode::Both,
+            matrix_mode: MatrixCellMode::AttendanceOnly,
             matrix_only_risk: false,
             temporal_subtab: 0,
             selected_day_iso: None,
@@ -1044,6 +1188,12 @@ mod tests {
             syncing: false,
             sync_rx: None,
             toast_msg: None,
+            available_update: None,
+            update_dismissed: false,
+            checking_update: false,
+            applying_update: false,
+            update_check_rx: None,
+            update_apply_rx: None,
         };
 
         let raw_input = egui::RawInput {

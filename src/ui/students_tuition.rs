@@ -38,12 +38,16 @@ pub fn render_students_tuition(
                     _ => "Tất cả Sinh viên",
                 })
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(alert_filter, "all".to_string(), "Tất cả Sinh viên");
-                    ui.selectable_value(alert_filter, "risk".to_string(), "Cảnh báo & Báo động đỏ");
-                    ui.selectable_value(alert_filter, "critical".to_string(), "Chỉ Báo động đỏ");
-                    ui.selectable_value(alert_filter, "unpaid".to_string(), "Chưa đóng / Xin rút HP");
+                    ui.selectable_value(alert_filter, "all".to_string(), "Tất cả sinh viên");
+                    ui.selectable_value(alert_filter, "risk".to_string(), "Cần chú ý & Báo động đỏ");
+                    ui.selectable_value(alert_filter, "critical".to_string(), "Chỉ Báo động đỏ (Cấm thi)");
+                    ui.selectable_value(alert_filter, "unpaid".to_string(), "Chưa đóng / Xin rút học phí");
                     ui.selectable_value(alert_filter, "normal".to_string(), "Đi học đầy đủ");
                 });
+            let only_unpaid = alert_filter.as_str() == "unpaid";
+            if ui.selectable_label(only_unpaid, "Lọc nhanh: Chưa đóng học phí").clicked() {
+                *alert_filter = if only_unpaid { "all".to_string() } else { "unpaid".to_string() };
+            }
         });
         ui.add_space(6.0);
 
@@ -90,11 +94,11 @@ pub fn render_students_tuition(
             .header(26.0, |mut h| {
                 h.col(|ui| { ui.strong("Mã SV"); });
                 h.col(|ui| { ui.strong("Họ và tên"); });
-                h.col(|ui| { ui.strong("Vắng (Kỳ / CC%)"); });
+                h.col(|ui| { ui.strong("Nghỉ học (Cả kỳ)"); });
                 h.col(|ui| { ui.strong("Điểm TB"); });
-                h.col(|ui| { ui.strong("Học phí"); });
-                h.col(|ui| { ui.strong("Đổi nhanh HP"); });
-                h.col(|ui| { ui.strong("Cảnh báo & 360°"); });
+                h.col(|ui| { ui.strong("Học phí tháng"); });
+                h.col(|ui| { ui.strong("Cập nhật nhanh học phí"); });
+                h.col(|ui| { ui.strong("Trạng thái & Hồ sơ"); });
             })
             .body(|mut body| {
                 for st in filtered {
@@ -107,7 +111,7 @@ pub fn render_students_tuition(
                         });
                         row.col(|ui| {
                             ui.label(format!(
-                                "{}/{}b ({:.0}%)",
+                                "Nghỉ {}/{} buổi ({:.0}%)",
                                 st.absent_semester, st.taught_schedules, st.attendance_rate
                             ));
                         });
@@ -149,7 +153,7 @@ pub fn render_students_tuition(
                         row.col(|ui| {
                             let (fg, bg) = theme::alert_colors(&st.alert_level);
                             theme::badge(ui, &st.alert_label, fg, bg);
-                            if ui.small_button("360°").clicked() {
+                            if ui.small_button("Hồ sơ").clicked() {
                                 actions.push(UiAction::OpenInspector(st.id, None));
                             }
                         });

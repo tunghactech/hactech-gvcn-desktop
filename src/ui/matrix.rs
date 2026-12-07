@@ -15,7 +15,7 @@ pub fn render_matrix(
     theme::card_frame().show(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
             ui.label(
-                RichText::new("Ma trận Lớp: Sinh viên × Môn học")
+                RichText::new("Sổ Chuyên cần & Sổ Điểm cả lớp theo từng Môn học")
                     .size(15.0)
                     .strong()
                     .color(BRAND),
@@ -26,13 +26,13 @@ pub fn render_matrix(
                     .hint_text("Tìm Mã SV hoặc Họ tên...")
                     .desired_width(180.0),
             );
-            ui.selectable_value(mode, MatrixCellMode::Both, "Vắng + Điểm");
-            ui.selectable_value(mode, MatrixCellMode::AttendanceOnly, "Chỉ Chuyên cần");
-            ui.selectable_value(mode, MatrixCellMode::ScoreOnly, "Chỉ Điểm");
-            ui.checkbox(only_risk, "Chỉ hiện SV có rủi ro");
+            ui.selectable_value(mode, MatrixCellMode::AttendanceOnly, "Sổ Chuyên cần");
+            ui.selectable_value(mode, MatrixCellMode::ScoreOnly, "Sổ Điểm cả lớp");
+            ui.selectable_value(mode, MatrixCellMode::Both, "Xem cả hai");
+            ui.checkbox(only_risk, "Chỉ hiện em cần chú ý");
         });
         ui.label(
-            RichText::new("Bấm vào bất kỳ ô (Sinh viên × Môn học) nào để mở chi tiết các buổi vắng & bảng điểm môn đó ở Inspector bên phải.")
+            RichText::new("Bấm vào bất kỳ ô nào để mở Hồ sơ nhanh của sinh viên đó cho đúng môn học đang xem.")
                 .size(11.5)
                 .color(TEXT_MUTED),
         );
@@ -40,7 +40,7 @@ pub fn render_matrix(
 
         let mat = &data.matrix;
         if mat.subjects.is_empty() || mat.rows.is_empty() {
-            ui.label(RichText::new("Chưa có dữ liệu ma trận Sinh viên × Môn học.").color(TEXT_MUTED));
+            ui.label(RichText::new("Chưa có dữ liệu bảng tổng hợp lớp.").color(TEXT_MUTED));
             return;
         }
 
@@ -49,7 +49,7 @@ pub fn render_matrix(
             .rows
             .iter()
             .filter(|r| {
-                if *only_risk && r.alert_level == "normal" && r.risk_score < 20 {
+                if *only_risk && r.alert_level == "normal" {
                     return false;
                 }
                 if !q.is_empty()
@@ -62,44 +62,47 @@ pub fn render_matrix(
             })
             .collect();
 
-        let col_stu_w = 195.0;
-        let col_cell_w = 112.0;
-        let col_sum_w = 88.0;
-        let row_h = 34.0;
+        let col_stu_w = 205.0;
+        let col_cell_w = 122.0;
+        let col_sum_w = 105.0;
+        let row_h = 36.0;
 
         ScrollArea::horizontal()
             .id_salt("matrix_h_scroll")
             .show(ui, |ui| {
-                // Header row
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
-                    draw_hdr_cell(ui, "Sinh viên (Mã / Tên)", col_stu_w, 38.0);
+                    draw_hdr_cell(ui, "Sinh viên", col_stu_w, 40.0);
                     for (idx, sname) in mat.subjects.iter().enumerate() {
                         let tot = mat.subject_totals.get(idx).copied().unwrap_or(0);
-                        let short: String = sname.chars().take(15).collect();
-                        let lbl = if sname.chars().count() > 15 {
-                            format!("{}…\n({}b)", short, tot)
+                        let short: String = sname.chars().take(16).collect();
+                        let lbl = if sname.chars().count() > 16 {
+                            format!("{}…\n({} buổi)", short, tot)
                         } else {
-                            format!("{}\n({}b)", sname, tot)
+                            format!("{}\n({} buổi)", sname, tot)
                         };
-                        draw_hdr_cell(ui, &lbl, col_cell_w, 38.0);
+                        draw_hdr_cell(ui, &lbl, col_cell_w, 40.0);
                     }
-                    draw_hdr_cell(ui, "Tổng hợp\nCC% | ĐTB", col_sum_w, 38.0);
+                    draw_hdr_cell(ui, "Tổng hợp\nĐi học | ĐTB", col_sum_w, 40.0);
                 });
 
                 ui.add_space(3.0);
 
-                // Body rows
                 ScrollArea::vertical()
                     .id_salt("matrix_v_scroll")
-                    .max_height(560.0)
+                    .max_height(550.0)
                     .show(ui, |ui| {
                         for row in filtered_rows {
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = 2.0;
 
-                                // Ô Sinh viên
                                 let (afg, abg) = theme::alert_colors(&row.alert_level);
+                                let status_vn = match row.alert_level.as_str() {
+                                    "critical" => "Báo động đỏ",
+                                    "warning" => "Cần nhắc nhở",
+                                    "notice" => "Nghỉ ít",
+                                    _ => "Đi học tốt",
+                                };
                                 let (rect, resp) = ui.allocate_exact_size(
                                     Vec2::new(col_stu_w, row_h),
                                     Sense::click(),
@@ -111,59 +114,76 @@ pub fn render_matrix(
                                     Rounding::same(4.0),
                                     egui::Stroke::new(0.8_f32, BORDER),
                                 );
-                                // Thanh màu mức cảnh báo bên trái
-                                let bar = egui::Rect::from_min_size(
-                                    rect.min,
-                                    Vec2::new(4.0, row_h),
-                                );
+                                let bar = egui::Rect::from_min_size(rect.min, Vec2::new(4.0, row_h));
                                 ui.painter().rect_filled(bar, Rounding::same(2.0), afg);
 
                                 ui.painter().text(
                                     rect.min + Vec2::new(9.0, 5.0),
                                     egui::Align2::LEFT_TOP,
                                     &row.name,
-                                    egui::FontId::proportional(12.0),
+                                    egui::FontId::proportional(12.5),
                                     TEXT_MAIN,
                                 );
                                 ui.painter().text(
-                                    rect.min + Vec2::new(9.0, 19.0),
+                                    rect.min + Vec2::new(9.0, 20.0),
                                     egui::Align2::LEFT_TOP,
-                                    format!("{} • Rủi ro: {}", row.code, row.risk_score),
+                                    format!("{} • {}", row.code, status_vn),
                                     egui::FontId::proportional(10.5),
-                                    TEXT_MUTED,
+                                    afg,
                                 );
                                 if resp.clicked() {
                                     actions.push(UiAction::OpenInspector(row.student_id, None));
                                 }
 
-                                // Các ô Môn học
                                 for cell in &row.cells {
-                                    let (c_bg, c_fg) = if cell.is_ban_risk {
-                                        (DANGER_BG, DANGER)
+                                    let (c_bg, c_fg) = match mode {
+                                        MatrixCellMode::ScoreOnly => {
+                                            let sc_v = cell.final_score.or(cell.midterm_score);
+                                            if !cell.passed || sc_v.map(|v| v < 5.0).unwrap_or(false) {
+                                                (DANGER_BG, DANGER)
+                                            } else if sc_v.map(|v| v >= 7.0).unwrap_or(false) {
+                                                (SUCCESS_BG, SUCCESS)
+                                            } else if sc_v.is_some() {
+                                                (WARN_BG, WARN)
+                                            } else {
+                                                (Color32::from_rgb(0xF8, 0xFA, 0xFC), TEXT_MUTED)
+                                            }
+                                        }
+                                        _ => {
+                                            if cell.is_ban_risk {
+                                                (DANGER_BG, DANGER)
+                                            } else if cell.is_near_ban {
+                                                (WARN_BG, WARN)
+                                            } else if cell.num_absences > 0 {
+                                                (Color32::from_rgb(0xF8, 0xFA, 0xFC), TEXT_MAIN)
+                                            } else {
+                                                (SUCCESS_BG, SUCCESS)
+                                            }
+                                        }
+                                    };
+
+                                    let att_txt = if cell.total_schedules == 0 {
+                                        "Chưa học".to_string()
+                                    } else if cell.is_ban_risk {
+                                        format!("Cấm thi ({}/{})", cell.num_absences, cell.total_schedules)
                                     } else if cell.is_near_ban {
-                                        (WARN_BG, WARN)
-                                    } else if cell.num_absences > 0 {
-                                        (Color32::from_rgb(0xF8, 0xFA, 0xFC), TEXT_MAIN)
-                                    } else if !cell.passed {
-                                        (DANGER_BG, DANGER)
+                                        format!("Sắp cấm ({}/{})", cell.num_absences, cell.total_schedules)
+                                    } else if cell.num_absences == 0 {
+                                        "Đi đủ".to_string()
                                     } else {
-                                        (SUCCESS_BG, SUCCESS)
+                                        format!("Nghỉ {} buổi", cell.num_absences)
                                     };
 
                                     let score_txt = match (cell.final_score, cell.midterm_score) {
-                                        (Some(f), _) => format!("CK {:.1}", f),
-                                        (None, Some(m)) => format!("GK {:.1}", m),
-                                        _ => "—".to_string(),
+                                        (Some(f), _) => format!("Cuối kỳ: {:.1}", f),
+                                        (None, Some(m)) => format!("Giữa kỳ: {:.1}", m),
+                                        _ => "Chưa có điểm".to_string(),
                                     };
-                                    let att_txt = if cell.total_schedules > 0 {
-                                        format!("{}b ({:.0}%)", cell.num_absences, cell.absence_rate)
-                                    } else {
-                                        "—".to_string()
-                                    };
+
                                     let label = match mode {
-                                        MatrixCellMode::Both => format!("{}\n{}", att_txt, score_txt),
                                         MatrixCellMode::AttendanceOnly => att_txt,
                                         MatrixCellMode::ScoreOnly => score_txt,
+                                        MatrixCellMode::Both => format!("{}\n{}", att_txt, score_txt),
                                     };
 
                                     let (crect, cresp) = ui.allocate_exact_size(
@@ -187,7 +207,7 @@ pub fn render_matrix(
                                         crect.center(),
                                         egui::Align2::CENTER_CENTER,
                                         label,
-                                        egui::FontId::proportional(11.0),
+                                        egui::FontId::proportional(11.5),
                                         c_fg,
                                     );
                                     if cresp.clicked() {
@@ -197,18 +217,17 @@ pub fn render_matrix(
                                         ));
                                     }
                                     cresp.on_hover_text(format!(
-                                        "{} — {}\nVắng: {}/{} buổi ({:.1}%)\nGK: {} | CK: {}",
+                                        "{} — Môn {}\nNghỉ: {}/{} buổi ({:.1}%)\nGiữa kỳ: {} | Cuối kỳ: {}",
                                         row.name,
                                         cell.subject_name,
                                         cell.num_absences,
                                         cell.total_schedules,
                                         cell.absence_rate,
-                                        cell.midterm_score.map(|v| format!("{:.1}", v)).unwrap_or_else(|| "-".into()),
-                                        cell.final_score.map(|v| format!("{:.1}", v)).unwrap_or_else(|| "-".into()),
+                                        cell.midterm_score.map(|v| format!("{:.1}", v)).unwrap_or_else(|| "Chưa có".into()),
+                                        cell.final_score.map(|v| format!("{:.1}", v)).unwrap_or_else(|| "Chưa có".into()),
                                     ));
                                 }
 
-                                // Ô Tổng hợp cuối hàng
                                 let (srect, _) = ui.allocate_exact_size(
                                     Vec2::new(col_sum_w, row_h),
                                     Sense::hover(),
@@ -217,7 +236,7 @@ pub fn render_matrix(
                                 ui.painter().text(
                                     srect.center(),
                                     egui::Align2::CENTER_CENTER,
-                                    format!("{:.0}% | {:.1}", row.attendance_rate, row.avg_score),
+                                    format!("{:.0}% | ĐTB {:.1}", row.attendance_rate, row.avg_score),
                                     egui::FontId::proportional(11.5),
                                     afg,
                                 );
@@ -236,7 +255,7 @@ fn draw_hdr_cell(ui: &mut Ui, text: &str, w: f32, h: f32) {
         rect.center(),
         egui::Align2::CENTER_CENTER,
         text,
-        egui::FontId::proportional(11.0),
+        egui::FontId::proportional(11.5),
         Color32::WHITE,
     );
 }
