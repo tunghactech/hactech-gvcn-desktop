@@ -1,6 +1,6 @@
 [package]
 name = "hactech-gvcn-desktop"
-version = "2.2.0"
+version = "2.2.1"
 edition = "2021"
 description = "Phần mềm Native Windows Desktop (Rust/egui) Quản lý Giáo viên Chủ nhiệm & Thống kê Sinh viên 360° HACTECH"
 authors = ["HACTECH Khoa CNTT"]

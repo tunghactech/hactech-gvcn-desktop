@@ -950,17 +950,16 @@ impl eframe::App for GvcnApp {
                     let mut close_req = false;
                     if let Some(detail) = &self.inspector_detail {
                         let cid = self.selected_class_id.unwrap_or(0);
-                        let teacher_name = self
+                        let sel_cls = self
                             .data
                             .as_ref()
-                            .and_then(|d| d.dashboard.selected_class.as_ref())
-                            .map(|c| c.teacher_name.as_str())
-                            .unwrap_or("GVCN");
+                            .and_then(|d| d.dashboard.selected_class.as_ref());
                         inspector::render_inspector(
                             ui,
                             &self.db,
                             cid,
-                            teacher_name,
+                            sel_cls,
+                            &self.selected_month,
                             detail,
                             &self.inspector_focus_subject,
                             &mut self.inspector_tab,

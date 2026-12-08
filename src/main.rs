@@ -7,6 +7,7 @@ mod analytics;
 mod db;
 mod excel;
 mod models;
+mod parent_scripts;
 mod qlgg;
 mod ui;
 mod updater;

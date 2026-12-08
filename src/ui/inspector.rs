@@ -1,7 +1,8 @@
 use egui::{Color32, RichText, Rounding, ScrollArea, Stroke, Ui};
 
 use crate::db::Database;
-use crate::models::{StudentDetailPayload, StudentRowDto};
+use crate::models::{SelectedClassDto, StudentDetailPayload, StudentRowDto};
+use crate::parent_scripts::{self, PARENT_TEMPLATES};
 use crate::qlgg::today_vn;
 use crate::ui::theme::{self, *};
 use crate::ui::UiAction;
@@ -19,6 +20,7 @@ pub struct InspectorEditState {
     pub study_status: String,
     pub note: String,
     pub quick_log_text: String,
+    pub selected_reason_id: String,
 }
 
 impl InspectorEditState {
@@ -34,6 +36,7 @@ impl InspectorEditState {
         self.study_status = p.study_status.clone();
         self.note = p.note.clone();
         self.quick_log_text.clear();
+        self.selected_reason_id = parent_scripts::suggest_template_id(p).to_string();
     }
 }
 
@@ -42,7 +45,8 @@ pub fn render_inspector(
     ui: &mut Ui,
     db: &Database,
     class_id: i64,
-    teacher_name: &str,
+    selected_class: Option<&SelectedClassDto>,
+    selected_month: &str,
     detail: &StudentDetailPayload,
     focus_subject: &Option<String>,
     tab: &mut usize,
@@ -50,6 +54,10 @@ pub fn render_inspector(
     close_req: &mut bool,
     actions: &mut Vec<UiAction>,
 ) {
+    let teacher_name = selected_class
+        .map(|c| c.teacher_name.as_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("GVCN");
     let p = &detail.profile;
 
     // Header
@@ -377,6 +385,66 @@ pub fn render_inspector(
                         ui.label(RichText::new(format!("Lưu ý gia đình: {}", p.family_note)).color(WARN).strong());
                     }
                 }
+
+                ui.add_space(8.0);
+                ui.separator();
+                ui.label(
+                    RichText::new("Bộ mẫu lý do trao đổi với Phụ huynh (12 tình huống)")
+                        .strong()
+                        .size(12.5)
+                        .color(BRAND),
+                );
+                let cur_tpl = PARENT_TEMPLATES
+                    .iter()
+                    .find(|t| t.id == edit.selected_reason_id)
+                    .unwrap_or(&PARENT_TEMPLATES[0]);
+                egui::ComboBox::from_id_salt("ins_reason_tpl")
+                    .selected_text(format!("[{}] {}", cur_tpl.group, cur_tpl.title))
+                    .width(ui.available_width() - 8.0)
+                    .show_ui(ui, |ui| {
+                        for tpl in PARENT_TEMPLATES {
+                            ui.selectable_value(
+                                &mut edit.selected_reason_id,
+                                tpl.id.to_string(),
+                                format!("[{}] {}", tpl.group, tpl.title),
+                            );
+                        }
+                    });
+                let generated_msg = parent_scripts::render_parent_message(
+                    &edit.selected_reason_id,
+                    p,
+                    selected_class,
+                    selected_month,
+                );
+                egui::Frame::none()
+                    .fill(Color32::from_rgb(0xF8, 0xFA, 0xFC))
+                    .stroke(Stroke::new(0.8_f32, BORDER))
+                    .rounding(Rounding::same(6.0))
+                    .inner_margin(egui::Margin::same(7.0))
+                    .show(ui, |ui| {
+                        ui.label(RichText::new(&generated_msg).size(11.2).color(TEXT_MAIN));
+                    });
+                ui.horizontal_wrapped(|ui| {
+                    if ui.add(theme::primary_button("Chép mẫu gửi Zalo")).clicked() {
+                        actions.push(UiAction::CopyText(generated_msg.clone()));
+                    }
+                    if ui.small_button("Lưu vào Nhật ký PH").clicked() {
+                        let today = today_vn().format("%Y-%m-%d").to_string();
+                        let _ = db.add_contact_log(
+                            class_id,
+                            Some(p.id),
+                            &today,
+                            "gvcn",
+                            teacher_name,
+                            &p.primary_parent_phone,
+                            &format!("[{}] {}", cur_tpl.title, generated_msg.lines().nth(2).unwrap_or(&generated_msg)),
+                            "resolved",
+                            "Đã trao đổi với gia đình theo mẫu GVCN",
+                        );
+                        actions.push(UiAction::Toast("Đã ghi vào sổ Nhật ký Phụ huynh (PHAN_ANH).".into(), false));
+                        actions.push(UiAction::ReloadData);
+                    }
+                });
 
                 ui.add_space(8.0);
                 ui.separator();

@@ -36,6 +36,21 @@ pub fn setup_fonts_and_style(ctx: &Context) {
             loaded_win_font = true;
         }
     }
+    #[cfg(target_os = "macos")]
+    {
+        for mac_font in [
+            "/System/Library/Fonts/SFNS.ttf",
+            "/System/Library/Fonts/Supplemental/Arial.ttf",
+        ] {
+            if let Ok(bytes) = std::fs::read(mac_font) {
+                fonts
+                    .font_data
+                    .insert("vi_primary".to_owned(), FontData::from_owned(bytes));
+                loaded_win_font = true;
+                break;
+            }
+        }
+    }
     if !loaded_win_font {
         fonts.font_data.insert(
             "vi_primary".to_owned(),
