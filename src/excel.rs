@@ -307,7 +307,7 @@ pub fn export_bm00_07_monthly_excel(
         .set_font_name("Times New Roman")
         .set_font_size(11)
         .set_bold()
-        .set_background_color(Color::RGB(0xE2, 0xE8, 0xF0))
+        .set_background_color(Color::RGB(0xE2E8F0))
         .set_border(FormatBorder::Thin);
 
     let write_school_header = |ws: &mut rust_xlsxwriter::Worksheet, bm_code: &str, title: &str, right_col: u16| -> Result<()> {

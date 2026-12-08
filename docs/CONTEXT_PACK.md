@@ -1,9 +1,9 @@
-# CONTEXT PACK — HACTECH GVCN Desktop (Mốc v2.2.0 — Nhánh `dev`)
+# CONTEXT PACK — HACTECH GVCN Desktop (Mốc v2.2.1 — Nhánh `dev`)
 
 > **Mục đích:** Tệp ngữ cảnh nén chuẩn hóa theo từng mốc phát triển để trao đổi với chuyên gia thiết kế / MCP Claude mà không cần đọc toàn bộ mã nguồn.
 
-## 1. Kiến trúc & Phiên bản hiện tại (`v2.2.0`)
-- **Nền tảng:** Native Windows Desktop App thuần **Rust (`egui` / `eframe` 0.29 + `egui_plot` + `rusqlite` + `rust_xlsxwriter` + `rfd`)**.
+## 1. Kiến trúc & Phiên bản hiện tại (`v2.2.1`)
+- **Nền tảng:** Native Desktop App thuần **Rust (`egui` / `eframe` 0.29 + `egui_plot` + `rusqlite` + `rust_xlsxwriter` + `rfd`)** — chạy native trên **Windows (.exe)** và biên dịch native sang **macOS (.app — Apple Silicon & Intel)** qua `scripts/build_macos.sh` (hỗ trợ font hệ thống macOS trong `src/ui/theme.rs`).
 - **Đăng nhập & Phiên:** Trang Đăng nhập căn giữa hiển thị đầu tiên (đã có unit test tọa độ `1380×860`), hỗ trợ Hiện/Ẩn mật khẩu, phím `Enter`, lưu mật khẩu + Cookie/JWT Token mã hóa cục bộ trong SQLite (`auth_token_enc`).
 - **Tự động cập nhật (Auto-Updater — `src/updater.rs`):**
   - Kiểm tra ngầm bản mới từ repo Public `tunghactech/hactech-gvcn-releases` (`/releases/latest`) khi mở app hoặc khi bấm nút `Kiểm tra cập nhật` ở Sidebar.
@@ -23,3 +23,11 @@
 4. **Theo dõi Ngày–Tuần–Tháng (`temporal.rs`):** Chi tiết theo Ngày, Tổng hợp theo Tuần/Tháng, cảnh báo Nghỉ nhiều ngày liên tiếp.
 5. **Danh sách SV & Học phí (`students_tuition.rs`) & Sổ tay Cuối tháng (`notebook.rs`):** Có nút lọc nhanh *"Chưa đóng học phí"* và **Checklist hoàn thiện Sổ tay Cuối tháng (BM 00–07)** báo đủ/thiếu từng mục trước khi xuất Excel.
 6. **Hồ sơ nhanh trượt phải (`inspector.rs`):** Có **Khung Tóm tắt 3 dòng đọc trực tiếp cho Phụ huynh nghe** (*Đi học — Học tập — Học phí*), 4 ô thời gian viết đầy đủ chữ tiếng Việt, mặc định hiện 10 buổi gần nhất + nút *Xem tất cả*.
+
+## 3. Cập nhật Mốc v2.2.1 (Xuất Báo cáo Tháng 11 Sheet & 12 Mẫu trao đổi Phụ huynh)
+- **Xuất Báo cáo Tháng chuẩn form SharePoint (`src/excel.rs`):** Xuất đầy đủ **11 sheet chuẩn** (`TRANG_CHU`, `DS_SV`, `DANH_MUC_CV`, `DS_CBL`, `DS_GV`, `DK_SHL`, `BB_HOP_LOP`, `TT_THAY_DOI`, `BC_NGHI_HOC_HOC_PHI`, `BC_VP_KT`, `PHAN_ANH`), lấy 100% dữ liệu trực tiếp từ hệ thống phần mềm (tự trích danh sách giảng viên giảng dạy `DS_GV` từ lịch sử điểm danh, tự tính tổng hợp nghỉ học & học phí 13 cột trong `BC_NGHI_HOC_HOC_PHI`).
+- **Bộ 12 mẫu lý do & kịch bản trao đổi Phụ huynh (`src/parent_scripts.rs` + `src/ui/inspector.rs`):**
+  - Chia 3 nhóm rõ ràng: *Chuyên cần* (4 mẫu), *Học tập* (4 mẫu), *Học phí & Kỷ luật* (4 mẫu).
+  - Tự động gợi ý mẫu phù hợp nhất theo tình trạng thực tế của từng sinh viên (`suggest_template_id`) và tự điền tên SV, lớp, số buổi nghỉ, môn nguy cơ cấm thi, điểm trung bình, trạng thái học phí (`render_parent_message`).
+  - Hỗ trợ 1-click **Chép mẫu gửi Zalo** và **Lưu vào Nhật ký PH**.
+- **Hỗ trợ đa nền tảng macOS (`src/ui/theme.rs`, `scripts/build_macos.sh`):** Bổ sung font tiếng Việt hệ thống macOS (SF Pro / Arial Unicode / Helvetica Neue) và script đóng gói `HACTECH GVCN.app`.
