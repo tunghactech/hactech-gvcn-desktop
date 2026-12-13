@@ -2,7 +2,7 @@
 set -euo pipefail
 
 APP_NAME="HactechGVCN"
-VERSION="2.2.1"
+VERSION="2.2.2"
 
 echo "=== Building $APP_NAME v$VERSION for macOS ==="
 cargo build --release

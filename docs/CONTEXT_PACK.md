@@ -1,8 +1,8 @@
-# CONTEXT PACK — HACTECH GVCN Desktop (Mốc v2.2.1 — Nhánh `dev`)
+# CONTEXT PACK — HACTECH GVCN Desktop (Mốc v2.2.2 — Nhánh `dev`)
 
 > **Mục đích:** Tệp ngữ cảnh nén chuẩn hóa theo từng mốc phát triển để trao đổi với chuyên gia thiết kế / MCP Claude mà không cần đọc toàn bộ mã nguồn.
 
-## 1. Kiến trúc & Phiên bản hiện tại (`v2.2.1`)
+## 1. Kiến trúc & Phiên bản hiện tại (`v2.2.2`)
 - **Nền tảng:** Native Desktop App thuần **Rust (`egui` / `eframe` 0.29 + `egui_plot` + `rusqlite` + `rust_xlsxwriter` + `rfd`)** — chạy native trên **Windows (.exe)** và biên dịch native sang **macOS (.app — Apple Silicon & Intel)** qua `scripts/build_macos.sh` (hỗ trợ font hệ thống macOS trong `src/ui/theme.rs`).
 - **Đăng nhập & Phiên:** Trang Đăng nhập căn giữa hiển thị đầu tiên (đã có unit test tọa độ `1380×860`), hỗ trợ Hiện/Ẩn mật khẩu, phím `Enter`, lưu mật khẩu + Cookie/JWT Token mã hóa cục bộ trong SQLite (`auth_token_enc`).
 - **Tự động cập nhật (Auto-Updater — `src/updater.rs`):**
@@ -31,3 +31,7 @@
   - Tự động gợi ý mẫu phù hợp nhất theo tình trạng thực tế của từng sinh viên (`suggest_template_id`) và tự điền tên SV, lớp, số buổi nghỉ, môn nguy cơ cấm thi, điểm trung bình, trạng thái học phí (`render_parent_message`).
   - Hỗ trợ 1-click **Chép mẫu gửi Zalo** và **Lưu vào Nhật ký PH**.
 - **Hỗ trợ đa nền tảng macOS (`src/ui/theme.rs`, `scripts/build_macos.sh`):** Bổ sung font tiếng Việt hệ thống macOS (SF Pro / Arial Unicode / Helvetica Neue) và script đóng gói `HACTECH GVCN.app`.
+
+## 4. Cập nhật Mốc v2.2.2 (Giữ nguyên 100% bố cục Excel mẫu gốc & Menu Help)
+- **Điền trực tiếp vào file mẫu Excel gốc (`src/report_template.rs` + `assets/templates/bao_cao_thang_gvcn.xlsx`):** Không vẽ lại bằng `rust_xlsxwriter` mà dùng `TemplateFiller` thao tác OpenXML trực tiếp trên khung mẫu trắng 11 sheet giữ nguyên 100% bố cục, merged cells, styles, màu nền, viền, công thức Dashboard, hyperlink và data validation; chỉ điền dữ liệu thật từ phần mềm.
+- **Menu Help & Hướng dẫn sử dụng (`src/ui/help.rs` + `src/ui/mod.rs`):** Bổ sung menu thả xuống `Help ▾` trên thanh trên cùng, nút *Hướng dẫn sử dụng (Help)* ở Sidebar và phím tắt `F1`, mở cửa sổ Hướng dẫn 5 chủ đề đầy đủ cho GVCN.

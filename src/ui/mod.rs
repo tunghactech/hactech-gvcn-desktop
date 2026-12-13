@@ -1,3 +1,4 @@
+pub mod help;
 pub mod inspector;
 pub mod matrix;
 pub mod notebook;
@@ -107,6 +108,10 @@ pub struct GvcnApp {
     pub applying_update: bool,
     pub update_check_rx: Option<Receiver<Result<Option<UpdateInfo>, String>>>,
     pub update_apply_rx: Option<Receiver<Result<(bool, String), String>>>,
+
+    // Menu Help / Hướng dẫn sử dụng
+    pub show_help_modal: bool,
+    pub help_topic: usize,
 }
 
 impl GvcnApp {
@@ -168,6 +173,8 @@ impl GvcnApp {
             applying_update: false,
             update_check_rx: None,
             update_apply_rx: None,
+            show_help_modal: false,
+            help_topic: 0,
         };
         app.reload_data();
         let has_classes = app
@@ -494,6 +501,55 @@ impl GvcnApp {
                         {
                             self.export_excel_dialog("period", now);
                         }
+                        // Menu Help (Trợ giúp)
+                        ui.menu_button(
+                            RichText::new("Help ▾").color(Color32::WHITE).strong(),
+                            |ui| {
+                                ui.set_min_width(240.0);
+                                if ui.button("Hướng dẫn sử dụng phần mềm (F1)").clicked() {
+                                    self.help_topic = 0;
+                                    self.show_help_modal = true;
+                                    ui.close_menu();
+                                }
+                                if ui.button("Theo dõi lớp hàng ngày (6 góc nhìn)").clicked() {
+                                    self.help_topic = 1;
+                                    self.show_help_modal = true;
+                                    ui.close_menu();
+                                }
+                                if ui.button("Trao đổi Phụ huynh (12 mẫu lý do)").clicked() {
+                                    self.help_topic = 2;
+                                    self.show_help_modal = true;
+                                    ui.close_menu();
+                                }
+                                if ui.button("Quy trình Báo cáo cuối tháng (11 Sheet)").clicked() {
+                                    self.help_topic = 3;
+                                    self.show_help_modal = true;
+                                    ui.close_menu();
+                                }
+                                ui.separator();
+                                if ui
+                                    .add_enabled(
+                                        !self.checking_update,
+                                        egui::Button::new("Kiểm tra cập nhật phiên bản mới"),
+                                    )
+                                    .clicked()
+                                {
+                                    self.trigger_update_check(ctx, false);
+                                    ui.close_menu();
+                                }
+                                if ui
+                                    .button(format!(
+                                        "Giới thiệu phần mềm (v{})",
+                                        updater::CURRENT_VERSION
+                                    ))
+                                    .clicked()
+                                {
+                                    self.help_topic = 4;
+                                    self.show_help_modal = true;
+                                    ui.close_menu();
+                                }
+                            },
+                        );
                     });
                 });
             });
@@ -578,6 +634,21 @@ impl GvcnApp {
                     .clicked()
                 {
                     self.trigger_update_check(ctx, false);
+                }
+
+                if ui
+                    .add(
+                        egui::Button::new(
+                            RichText::new("Hướng dẫn sử dụng (Help)")
+                                .size(12.0)
+                                .color(TEXT_MAIN),
+                        )
+                        .fill(Color32::TRANSPARENT)
+                        .min_size(Vec2::new(165.0, 28.0)),
+                    )
+                    .clicked()
+                {
+                    self.show_help_modal = true;
                 }
 
                 if let Some(d) = &self.data {
@@ -922,15 +993,22 @@ impl eframe::App for GvcnApp {
             }
         }
 
+        // Phím tắt F1 mở nhanh cửa sổ Hướng dẫn sử dụng (Help)
+        if ctx.input(|i| i.key_pressed(egui::Key::F1)) {
+            self.show_help_modal = !self.show_help_modal;
+        }
+
         // Nếu chưa đăng nhập → Hiện Trang Đăng nhập QLGG đầu tiên (căn giữa toàn cửa sổ)
         if !self.is_logged_in {
             self.render_fullscreen_login(ctx);
+            help::render_help_window(ctx, &mut self.show_help_modal, &mut self.help_topic);
             return;
         }
 
         self.render_top_bar(ctx);
         self.render_sidebar(ctx);
         self.render_login_modal(ctx);
+        help::render_help_window(ctx, &mut self.show_help_modal, &mut self.help_topic);
 
         // Right Inspector 360° Panel
         let mut actions: Vec<UiAction> = Vec::new();
@@ -1193,6 +1271,8 @@ mod tests {
             applying_update: false,
             update_check_rx: None,
             update_apply_rx: None,
+            show_help_modal: false,
+            help_topic: 0,
         };
 
         let raw_input = egui::RawInput {

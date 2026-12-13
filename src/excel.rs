@@ -1,8 +1,7 @@
 use anyhow::{anyhow, Result};
 use rust_xlsxwriter::{Color, Format, FormatAlign, FormatBorder, Workbook};
-use std::collections::HashMap;
 
-use crate::analytics::{build_dashboard_payload, role_label, tuition_label};
+use crate::analytics::build_dashboard_payload;
 use crate::db::Database;
 use crate::qlgg::today_vn;
 
@@ -266,21 +265,69 @@ pub fn export_period_excel(
     Ok((fname, raw))
 }
 
-/// Xuất Báo cáo Tháng GVCN chuẩn đúng 11 sheet theo form mẫu SharePoint Trường HACTECH (BM 00 - BM 07)
+// ============================================================================
+// BÁO CÁO THÁNG GVCN — ĐIỀN VÀO ĐÚNG FILE MẪU 11 SHEET (BM 00 – BM 07)
+// Giữ nguyên 100% bố cục / trường / sheet của file mẫu, chỉ thêm nội dung.
+// ============================================================================
+
+const MONTHLY_TEMPLATE: &[u8] = include_bytes!("../assets/templates/bao_cao_thang_gvcn.xlsx");
+
+/// Học kỳ của một tháng: trả về (nhãn "I"/"II", danh sách 5 tháng (năm, tháng) của 5 khối báo cáo)
+fn semester_blocks(target_month: &str) -> (&'static str, Vec<(i32, u32)>) {
+    let y: i32 = target_month.get(0..4).and_then(|s| s.parse().ok()).unwrap_or(2026);
+    let m: u32 = target_month.get(5..7).and_then(|s| s.parse().ok()).unwrap_or(9);
+    if m >= 8 || m == 1 {
+        let start = if m == 1 { y - 1 } else { y };
+        (
+            "I",
+            vec![(start, 9), (start, 10), (start, 11), (start, 12), (start + 1, 1)],
+        )
+    } else {
+        ("II", vec![(y, 2), (y, 3), (y, 4), (y, 5), (y, 6)])
+    }
+}
+
+fn month_code_of(y: i32, m: u32) -> String {
+    format!("{:04}-{:02}", y, m)
+}
+
+fn month_label_of_date(date: &str) -> String {
+    date.get(5..7)
+        .and_then(|s| s.parse::<u32>().ok())
+        .map(|m| format!("Tháng {}", m))
+        .unwrap_or_default()
+}
+
+fn template_role(role: &str) -> Option<&'static str> {
+    match role {
+        "monitor" => Some("Lớp trưởng"),
+        "vice_monitor" => Some("Lớp phó"),
+        "secretary" => Some("Bí thư chi đoàn"),
+        "member" => Some("Ủy viên"),
+        _ => None,
+    }
+}
+
+fn first_line(s: &str) -> String {
+    s.lines().next().unwrap_or("").trim().to_string()
+}
+
+/// Xuất Báo cáo Tháng GVCN: điền dữ liệu phần mềm vào đúng file mẫu 11 sheet của Trường.
 pub fn export_bm00_07_monthly_excel(
     db: &Database,
     class_id: i64,
     month_code: Option<&str>,
 ) -> Result<(String, Vec<u8>)> {
+    use crate::report_template::TemplateFiller;
+
     let cls = db
         .get_class(class_id)?
         .ok_or_else(|| anyhow!("Không tìm thấy lớp GVCN."))?;
     let target_month = month_code
-        .filter(|s| !s.is_empty())
-        .map(|s| s.to_string())
+        .filter(|s| s.len() >= 7)
+        .map(|s| s[..7].to_string())
         .unwrap_or_else(|| today_vn().format("%Y-%m").to_string());
 
-    let dash = build_dashboard_payload(db, Some(class_id), "month", Some(&target_month), None, None)?;
     let stus = db.list_students_by_class(class_id)?;
     let all_att = db.list_all_attendance_by_class(class_id)?;
     let all_tuitions = db.list_all_tuitions_by_class(class_id)?;
@@ -289,521 +336,355 @@ pub fn export_bm00_07_monthly_excel(
     let meetings = db.list_meeting_records(class_id)?;
     let info_changes = db.list_info_changes(class_id)?;
 
-    let hk_label = "I";
-    let mut wb = Workbook::new();
-    let (f_title, f_sub, f_hdr, f_reg, f_bold, f_red, f_yel, f_grn) = make_formats();
-
-    let f_org = Format::new()
-        .set_font_name("Times New Roman")
-        .set_font_size(11)
-        .set_bold();
-    let f_bm = Format::new()
-        .set_font_name("Times New Roman")
-        .set_font_size(11)
-        .set_bold()
-        .set_font_color(Color::RGB(0x800020))
-        .set_align(FormatAlign::Right);
-    let f_sec = Format::new()
-        .set_font_name("Times New Roman")
-        .set_font_size(11)
-        .set_bold()
-        .set_background_color(Color::RGB(0xE2E8F0))
-        .set_border(FormatBorder::Thin);
-
-    let write_school_header = |ws: &mut rust_xlsxwriter::Worksheet, bm_code: &str, title: &str, right_col: u16| -> Result<()> {
-        ws.write_string_with_format(0, 0, "TRƯỜNG CĐN BÁCH KHOA HÀ NỘI", &f_org)?;
-        ws.write_string_with_format(0, right_col, bm_code, &f_bm)?;
-        ws.write_string_with_format(1, 0, "PHÒNG ĐÀO TẠO & QUẢN LÝ SINH VIÊN", &f_sub)?;
-        ws.write_string_with_format(3, 0, "BÁO CÁO CÔNG TÁC GIÁO VIÊN CHỦ NHIỆM", &f_title)?;
-        ws.write_string_with_format(4, 0, title, &f_title)?;
-        Ok(())
+    let (hk_label, blocks) = semester_blocks(&target_month);
+    let sem_months: Vec<String> = blocks.iter().map(|(y, m)| month_code_of(*y, *m)).collect();
+    // Chỉ lấy dữ liệu trong học kỳ hiện tại, tính đến hết tháng báo cáo
+    let in_scope = |date: &str| -> bool {
+        if date.len() < 7 {
+            return true;
+        }
+        let mc = &date[..7];
+        sem_months.iter().any(|s| s == mc) && mc <= target_month.as_str()
     };
+    let today_iso = today_vn().format("%Y-%m-%d").to_string();
 
-    // 1. TRANG_CHU
-    let ws_tc = wb.add_worksheet();
-    ws_tc.set_name("TRANG_CHU")?;
-    ws_tc.write_string_with_format(0, 0, "BÁO CÁO CÔNG TÁC GIÁO VIÊN CHỦ NHIỆM", &f_title)?;
-    ws_tc.write_string_with_format(
-        2,
-        0,
-        "TRƯỜNG CAO ĐẲNG NGHỀ BÁCH KHOA HÀ NỘI  ·  PHÒNG ĐÀO TẠO & QUẢN LÝ SINH VIÊN",
-        &f_sub,
-    )?;
-    ws_tc.write_string_with_format(4, 0, "THÔNG TIN CHUNG", &f_hdr)?;
-    ws_tc.write_string_with_format(5, 0, "Khóa", &f_bold)?;
-    ws_tc.write_string_with_format(5, 1, &cls.course_name, &f_reg)?;
-    ws_tc.write_string_with_format(5, 4, "Lớp", &f_bold)?;
-    ws_tc.write_string_with_format(5, 5, &cls.short_name, &f_reg)?;
-    ws_tc.write_string_with_format(6, 0, "GVCN 1", &f_bold)?;
-    ws_tc.write_string_with_format(6, 1, &cls.teacher_name, &f_reg)?;
-    ws_tc.write_string_with_format(6, 4, "SĐT GVCN 1", &f_bold)?;
-    ws_tc.write_string_with_format(6, 5, &cls.teacher_phone, &f_reg)?;
-    ws_tc.write_string_with_format(7, 0, "GVCN 2", &f_bold)?;
-    ws_tc.write_string_with_format(7, 1, &cls.co_teacher_name, &f_reg)?;
-    ws_tc.write_string_with_format(7, 4, "SĐT GVCN 2", &f_bold)?;
-    ws_tc.write_string_with_format(7, 5, &cls.co_teacher_phone, &f_reg)?;
-    ws_tc.write_string_with_format(8, 0, "Học kỳ hiện tại", &f_bold)?;
-    ws_tc.write_string_with_format(8, 1, hk_label, &f_reg)?;
-    ws_tc.write_string_with_format(8, 4, "Năm học", &f_bold)?;
-    ws_tc.write_string_with_format(8, 5, &cls.academic_year, &f_reg)?;
+    let mut t = TemplateFiller::open(MONTHLY_TEMPLATE)?;
 
-    let kpi = &dash.kpi;
-    ws_tc.write_string_with_format(10, 0, &format!("SỐ LIỆU TỔNG QUAN (Tháng báo cáo: {} — Xuất ngày {})", target_month, today_vn().format("%d/%m/%Y")), &f_hdr)?;
-    let tc_cards: [(&str, String); 8] = [
-        ("Tổng số sinh viên", format!("{} SV", kpi.student_count)),
-        ("Đi học đầy đủ 100%", format!("{} SV", kpi.perfect_count)),
-        ("Lượt SV nghỉ học (tháng lọc)", format!("{} lượt ({} SV)", kpi.period_absent_turns, kpi.period_absent_students)),
-        ("SV Báo động đỏ (Cấm thi ≥20%)", format!("{} SV", kpi.critical_count)),
-        ("Tỷ lệ học phí đã nộp", format!("{}/{} ({:.1}%)", kpi.tuition_paid_count, kpi.student_count, kpi.tuition_paid_rate)),
-        ("Phản ánh / Liên hệ PH", format!("{} lượt ({} chưa XL)", contact_logs.len(), kpi.open_feedback_count)),
-        ("Số buổi họp lớp ghi nhận", format!("{} buổi", meetings.len())),
-        ("SV thay đổi thông tin", format!("{} trường hợp", info_changes.len())),
-    ];
-    for (i, (lbl, val)) in tc_cards.iter().enumerate() {
-        let row = if i < 4 { 11 } else { 14 };
-        let col = ((i % 4) * 2) as u16;
-        ws_tc.write_string_with_format(row, col, *lbl, &f_sec)?;
-        ws_tc.write_string_with_format(row + 1, col, val, &f_bold)?;
-    }
-    for (ci, w) in [22, 22, 22, 14, 22, 22, 22, 16].iter().enumerate() {
-        ws_tc.set_column_width(ci as u16, *w as f64)?;
-    }
+    // ---------------- 1. TRANG_CHU ----------------
+    let khoa = if !cls.course_name.trim().is_empty() {
+        cls.course_name.trim().to_string()
+    } else {
+        cls.name
+            .split_whitespace()
+            .find(|w| w.len() >= 2 && w.starts_with('K') && w[1..].chars().all(|c| c.is_ascii_digit()))
+            .unwrap_or("")
+            .to_string()
+    };
+    let base_name = if !cls.short_name.trim().is_empty() {
+        cls.short_name.trim().to_string()
+    } else {
+        cls.name.trim().to_string()
+    };
+    let lop = if !khoa.is_empty() && base_name.ends_with(&khoa) {
+        base_name[..base_name.len() - khoa.len()].trim().to_string()
+    } else {
+        base_name
+    };
+    let nam_hoc = if !cls.academic_year.trim().is_empty() {
+        cls.academic_year.trim().to_string()
+    } else {
+        let y0 = blocks[0].0 - if hk_label == "II" { 1 } else { 0 };
+        format!("{}-{}", y0, y0 + 1)
+    };
+    t.put("TRANG_CHU", "B6", &khoa);
+    t.put("TRANG_CHU", "F6", &lop);
+    t.put("TRANG_CHU", "B7", &cls.teacher_name);
+    t.put("TRANG_CHU", "F7", &cls.teacher_phone);
+    t.put("TRANG_CHU", "B8", &cls.co_teacher_name);
+    t.put("TRANG_CHU", "F8", &cls.co_teacher_phone);
+    t.put("TRANG_CHU", "B9", hk_label);
+    t.put("TRANG_CHU", "F9", &nam_hoc);
 
-    // 2. DS_SV (14 cột chuẩn form SharePoint)
-    let ws_sv = wb.add_worksheet();
-    ws_sv.set_name("DS_SV")?;
-    ws_sv.write_string_with_format(0, 0, &format!("DANH SÁCH SINH VIÊN LỚP {} (DỮ LIỆU GỐC)", cls.name), &f_title)?;
-    ws_sv.write_string_with_format(1, 0, "Dữ liệu đồng bộ trực tiếp từ hệ thống Quản lý Giảng dạy (QLGG HACTECH).", &f_sub)?;
-    let h_sv = [
-        "STT", "Mã SV", "Họ và tên", "Ngày sinh", "Giới tính", "Lớp",
-        "SĐT sinh viên", "Email sinh viên", "Họ tên bố", "SĐT bố",
-        "Họ tên mẹ", "SĐT mẹ", "Địa chỉ", "Ghi chú",
-    ];
-    for (ci, h) in h_sv.iter().enumerate() {
-        ws_sv.write_string_with_format(3, ci as u16, *h, &f_hdr)?;
-    }
-    for (idx, st) in stus.iter().enumerate() {
-        let r = (4 + idx) as u32;
-        let email = if !st.student_email.is_empty() { &st.student_email } else { &st.email };
-        let note_col = if st.class_role != "student" {
-            role_label(&st.class_role).to_string()
-        } else if !st.family_note.is_empty() {
-            st.family_note.clone()
-        } else {
-            st.note.clone()
-        };
-        ws_sv.write_number_with_format(r, 0, (idx + 1) as f64, &f_reg)?;
-        ws_sv.write_string_with_format(r, 1, &st.code, &f_reg)?;
-        ws_sv.write_string_with_format(r, 2, &st.name, &f_reg)?;
-        ws_sv.write_string_with_format(r, 3, &st.birthday, &f_reg)?;
-        ws_sv.write_string_with_format(r, 4, if st.gender == "female" { "Nữ" } else { "Nam" }, &f_reg)?;
-        ws_sv.write_string_with_format(r, 5, &cls.name, &f_reg)?;
-        ws_sv.write_string_with_format(r, 6, &st.phone, &f_reg)?;
-        ws_sv.write_string_with_format(r, 7, email, &f_reg)?;
-        ws_sv.write_string_with_format(r, 8, &st.father_name, &f_reg)?;
-        ws_sv.write_string_with_format(r, 9, &st.father_phone, &f_reg)?;
-        ws_sv.write_string_with_format(r, 10, &st.mother_name, &f_reg)?;
-        ws_sv.write_string_with_format(r, 11, &st.mother_phone, &f_reg)?;
-        ws_sv.write_string_with_format(r, 12, &st.address, &f_reg)?;
-        ws_sv.write_string_with_format(r, 13, &note_col, &f_reg)?;
-    }
-    for (ci, w) in [6, 13, 24, 13, 10, 14, 14, 24, 22, 14, 22, 14, 30, 24].iter().enumerate() {
-        ws_sv.set_column_width(ci as u16, *w as f64)?;
+    // ---------------- 2. DS_SV (dữ liệu gốc) ----------------
+    for (i, st) in stus.iter().enumerate() {
+        let r = 5 + i;
+        let sh = "DS_SV";
+        t.put(sh, &format!("B{}", r), &st.code);
+        t.put(sh, &format!("C{}", r), &st.name);
+        t.put(sh, &format!("D{}", r), &st.birthday);
+        t.put(
+            sh,
+            &format!("E{}", r),
+            match st.gender.as_str() {
+                "male" => "Nam",
+                "female" => "Nữ",
+                other => other,
+            },
+        );
+        t.put(sh, &format!("G{}", r), &st.phone);
+        let email = if !st.email.trim().is_empty() { &st.email } else { &st.student_email };
+        t.put(sh, &format!("H{}", r), email);
+        t.put(sh, &format!("I{}", r), &st.father_name);
+        t.put(sh, &format!("J{}", r), &st.father_phone);
+        t.put(sh, &format!("K{}", r), &st.mother_name);
+        t.put(sh, &format!("L{}", r), &st.mother_phone);
+        let addr = if !st.address.trim().is_empty() { &st.address } else { &st.hometown };
+        t.put(sh, &format!("M{}", r), addr);
+        let mut notes: Vec<String> = Vec::new();
+        if let Some(role) = template_role(&st.class_role) {
+            notes.push(role.to_string());
+        }
+        match st.study_status.as_str() {
+            "withdrawing" => notes.push("Đang làm thủ tục thôi học".into()),
+            "dropped" => notes.push("Đã thôi học".into()),
+            _ => {}
+        }
+        if !st.place_of_birth.trim().is_empty() {
+            notes.push(format!("Nơi sinh: {}", st.place_of_birth.trim()));
+        }
+        t.put(sh, &format!("N{}", r), notes.join("; "));
     }
 
-    // 3. DANH_MUC_CV (BM 00)
-    let ws_cv = wb.add_worksheet();
-    ws_cv.set_name("DANH_MUC_CV")?;
-    write_school_header(ws_cv, "BM 00", "DANH MỤC CÔNG VIỆC VÀ ĐÁNH GIÁ NHIỆM VỤ GVCN", 8)?;
-    let h_cv = [
-        "STT", "Nhóm nhiệm vụ & Nội dung chi tiết", "Thời gian thực hiện thực tế",
-        "Thời gian thực hiện theo quy chế", "Đơn vị phối hợp", "Biểu mẫu & Hạn nộp",
-        "Điểm tối đa", "Điểm đánh giá (P.ĐT&QLSV)", "Ghi chú",
-    ];
-    for (ci, h) in h_cv.iter().enumerate() {
-        ws_cv.write_string_with_format(5, ci as u16, *h, &f_hdr)?;
-    }
-    let cv_rows: &[(&str, &str, &str, &str, &str, f64, bool)] = &[
-        ("I", "NHIỆM VỤ ĐẦU HỌC KỲ", "", "", "", 33.0, true),
-        ("1", "Bầu hoặc kiện toàn Ban cán sự lớp", "2 tuần đầu học kỳ", "Phòng ĐT&QLSV", "BM 01 (DS_CBL)", 5.0, false),
-        ("2", "Thông báo thời khóa biểu, lịch thi, lịch học", "Đầu học kỳ/phát sinh", "Phòng ĐT&QLSV", "", 3.0, false),
-        ("3", "Cập nhật thông tin cá nhân SV (địa chỉ, SĐT PH...)", "3 tuần đầu/phát sinh", "Phòng ĐT&QLSV", "BM 02 (DS_SV)", 5.0, false),
-        ("4", "Đăng ký lịch sinh hoạt lớp (tối thiểu 2 buổi/HK)", "2 tuần đầu học kỳ", "Phòng ĐT&QLSV", "BM 03 (DK_SHL)", 5.0, false),
-        ("5", "Cập nhật danh sách giảng viên giảng dạy lớp", "2 tuần đầu học kỳ", "Khoa, P.ĐT&QLSV", "BM 04 (DS_GV)", 5.0, false),
-        ("6", "Phổ biến quy chế, chương trình đào tạo", "Tháng đầu tiên", "Phòng ĐT&QLSV", "BM 05 (BB_HOP_LOP)", 5.0, false),
-        ("7", "Hướng dẫn làm hồ sơ chế độ chính sách", "3 tuần đầu/phát sinh", "Phòng ĐT&QLSV", "BM 05 (BB_HOP_LOP)", 5.0, false),
-        ("II", "NHIỆM VỤ THƯỜNG XUYÊN", "", "", "", 55.0, true),
-        ("8", "Theo dõi chuyên cần, nghỉ học và tình hình học phí hàng tháng", "Hàng tháng", "Khoa, P.ĐT&QLSV", "BM 06-07 (BC_NGHI_HOC_HOC_PHI)", 20.0, false),
-        ("9", "Báo cáo vi phạm kỷ luật & đề xuất khen thưởng", "Hàng tháng/phát sinh", "Khoa, P.ĐT&QLSV", "BM 07-2/3 (BC_VP_KT)", 15.0, false),
-        ("10", "Tổng hợp ý kiến phản ánh của PH, SV, GV bộ môn", "Hàng tháng/phát sinh", "Khoa, P.ĐT&QLSV", "BM 07-4/5/6 (PHAN_ANH)", 10.0, false),
-        ("11", "Tổ chức sinh hoạt lớp định kỳ và ghi biên bản họp lớp", "Định kỳ hàng tháng", "Tập thể lớp", "BM 05 (BB_HOP_LOP)", 10.0, false),
-        ("III", "NHIỆM VỤ CUỐI HỌC KỲ", "", "", "", 12.0, true),
-        ("12", "Tổng kết học kỳ, đánh giá điểm rèn luyện và hoàn thiện sổ tay GVCN", "Cuối học kỳ", "Khoa, P.ĐT&QLSV", "Nộp tổng hợp cuối kỳ", 12.0, false),
-    ];
-    for (idx, (stt, nd, qc, dv, bm, pt, is_sec)) in cv_rows.iter().enumerate() {
-        let r = (6 + idx) as u32;
-        let fmt = if *is_sec { &f_sec } else { &f_reg };
-        ws_cv.write_string_with_format(r, 0, *stt, fmt)?;
-        ws_cv.write_string_with_format(r, 1, *nd, fmt)?;
-        ws_cv.write_string_with_format(r, 2, if *is_sec { "" } else { "Đã cập nhật" }, fmt)?;
-        ws_cv.write_string_with_format(r, 3, *qc, fmt)?;
-        ws_cv.write_string_with_format(r, 4, *dv, fmt)?;
-        ws_cv.write_string_with_format(r, 5, *bm, fmt)?;
-        ws_cv.write_number_with_format(r, 6, *pt, fmt)?;
-        ws_cv.write_string_with_format(r, 7, "", fmt)?;
-        ws_cv.write_string_with_format(r, 8, "", fmt)?;
-    }
-    for (ci, w) in [6, 44, 18, 22, 18, 26, 12, 16, 20].iter().enumerate() {
-        ws_cv.set_column_width(ci as u16, *w as f64)?;
+    // ---------------- 4. DS_CBL (Ban cán sự) ----------------
+    let mut cbl: Vec<&crate::models::StudentRecord> =
+        stus.iter().filter(|s| template_role(&s.class_role).is_some()).collect();
+    let prio = |r: &str| match r {
+        "monitor" => 0,
+        "vice_monitor" => 1,
+        "secretary" => 2,
+        _ => 3,
+    };
+    cbl.sort_by_key(|s| prio(&s.class_role));
+    for (i, st) in cbl.iter().take(6).enumerate() {
+        let r = 10 + i;
+        t.put("DS_CBL", &format!("C{}", r), &st.name);
+        t.put("DS_CBL", &format!("E{}", r), template_role(&st.class_role).unwrap_or(""));
     }
 
-    // 4. DS_CBL (BM 01)
-    let ws_cbl = wb.add_worksheet();
-    ws_cbl.set_name("DS_CBL")?;
-    write_school_header(ws_cbl, "BM 01", "DANH SÁCH BAN CÁN SỰ LỚP", 6)?;
-    let h_cbl = ["TT", "Học kỳ", "Họ và tên", "Mã SV", "Chức vụ", "SĐT", "Ghi chú"];
-    for (ci, h) in h_cbl.iter().enumerate() {
-        ws_cbl.write_string_with_format(8, ci as u16, *h, &f_hdr)?;
-    }
-    for (idx, st) in stus.iter().filter(|s| s.class_role != "student").enumerate() {
-        let r = (9 + idx) as u32;
-        ws_cbl.write_number_with_format(r, 0, (idx + 1) as f64, &f_reg)?;
-        ws_cbl.write_string_with_format(r, 1, hk_label, &f_reg)?;
-        ws_cbl.write_string_with_format(r, 2, &st.name, &f_reg)?;
-        ws_cbl.write_string_with_format(r, 3, &st.code, &f_reg)?;
-        ws_cbl.write_string_with_format(r, 4, role_label(&st.class_role), &f_reg)?;
-        ws_cbl.write_string_with_format(r, 5, &st.phone, &f_reg)?;
-        ws_cbl.write_string_with_format(r, 6, &st.note, &f_reg)?;
-    }
-    for (ci, w) in [6, 10, 24, 14, 18, 16, 26].iter().enumerate() {
-        ws_cbl.set_column_width(ci as u16, *w as f64)?;
-    }
-
-    // 5. DS_GV (BM 04 — Tự động trích xuất từ dữ liệu giảng dạy của lớp)
-    let ws_gv = wb.add_worksheet();
-    ws_gv.set_name("DS_GV")?;
-    write_school_header(ws_gv, "BM 04", "DANH SÁCH GIẢNG VIÊN GIẢNG DẠY LỚP", 5)?;
-    let h_gv = ["TT", "Học kỳ", "Họ và tên GV", "SĐT", "Môn giảng dạy", "Hình thức / Ghi chú"];
-    for (ci, h) in h_gv.iter().enumerate() {
-        ws_gv.write_string_with_format(8, ci as u16, *h, &f_hdr)?;
-    }
-    let mut gv_subjects: std::collections::BTreeMap<String, std::collections::BTreeSet<String>> =
-        std::collections::BTreeMap::new();
-    for ln in &all_att {
-        if !ln.lecturer.trim().is_empty() && !ln.subject_name.trim().is_empty() {
-            gv_subjects
-                .entry(ln.lecturer.trim().to_string())
-                .or_default()
-                .insert(ln.subject_name.trim().to_string());
+    // ---------------- 5. DS_GV (Giảng viên giảng dạy — trích từ lịch điểm danh) ----------------
+    let mut gv_map: Vec<(String, Vec<String>)> = Vec::new();
+    for a in all_att.iter().filter(|a| in_scope(&a.date)) {
+        let lec = a.lecturer.trim();
+        if lec.is_empty() {
+            continue;
+        }
+        let subj = a.subject_name.trim().to_string();
+        match gv_map.iter_mut().find(|(n, _)| n == lec) {
+            Some((_, subs)) => {
+                if !subj.is_empty() && !subs.contains(&subj) {
+                    subs.push(subj);
+                }
+            }
+            None => gv_map.push((lec.to_string(), if subj.is_empty() { vec![] } else { vec![subj] })),
         }
     }
-    for (idx, (gv_name, subjs)) in gv_subjects.iter().enumerate() {
-        let r = (9 + idx) as u32;
-        let subj_joined = subjs.iter().cloned().collect::<Vec<_>>().join(" & ");
-        let phone = if gv_name.eq_ignore_ascii_case(&cls.teacher_name) {
-            cls.teacher_phone.as_str()
-        } else {
-            ""
+    gv_map.sort_by(|a, b| a.0.cmp(&b.0));
+    for (i, (lec, subs)) in gv_map.iter().take(20).enumerate() {
+        let r = 10 + i;
+        t.put("DS_GV", &format!("C{}", r), lec);
+        if lec == cls.teacher_name.trim() {
+            t.put("DS_GV", &format!("D{}", r), &cls.teacher_phone);
+        }
+        t.put("DS_GV", &format!("E{}", r), subs.join(", "));
+    }
+
+    // ---------------- 6. DK_SHL & 7. BB_HOP_LOP ----------------
+    let mut mts: Vec<&crate::models::MeetingRecord> =
+        meetings.iter().filter(|m| m.date.len() < 7 || sem_months.iter().any(|s| m.date.starts_with(s.as_str()))).collect();
+    mts.sort_by(|a, b| a.date.cmp(&b.date));
+    for (i, m) in mts.iter().take(10).enumerate() {
+        let r = 10 + i;
+        t.put("DK_SHL", &format!("B{}", r), &m.date_vn);
+        t.put("DK_SHL", &format!("C{}", r), first_line(&m.content));
+        t.put("DK_SHL", &format!("D{}", r), "Offline");
+        t.put(
+            "DK_SHL",
+            &format!("E{}", r),
+            if m.date.as_str() <= today_iso.as_str() { "Đã thực hiện" } else { "Dự kiến" },
+        );
+    }
+    let held: Vec<&&crate::models::MeetingRecord> = mts.iter().filter(|m| in_scope(&m.date)).collect();
+    for (i, m) in held.iter().take(15).enumerate() {
+        let r = 10 + i;
+        let sh = "BB_HOP_LOP";
+        t.put(sh, &format!("C{}", r), &m.date_vn);
+        t.put(sh, &format!("D{}", r), &m.location);
+        t.put(sh, &format!("E{}", r), &m.participants);
+        t.put(sh, &format!("F{}", r), &m.content);
+        t.put(sh, &format!("G{}", r), &m.student_opinions);
+        t.put(sh, &format!("H{}", r), &m.duration);
+        t.put(sh, &format!("I{}", r), &m.note);
+        t.put(sh, &format!("J{}", r), &m.chair_name);
+    }
+
+    // ---------------- 8. TT_THAY_DOI ----------------
+    let mut ics: Vec<&crate::models::InfoChangeRecord> = info_changes.iter().filter(|c| in_scope(&c.date)).collect();
+    ics.sort_by(|a, b| a.date.cmp(&b.date));
+    for (i, c) in ics.iter().take(15).enumerate() {
+        let r = 10 + i;
+        t.put("TT_THAY_DOI", &format!("C{}", r), &c.student_name);
+        t.put("TT_THAY_DOI", &format!("E{}", r), &c.old_info);
+        t.put("TT_THAY_DOI", &format!("F{}", r), &c.new_info);
+        let note = match (c.date_vn.trim().is_empty(), c.note.trim().is_empty()) {
+            (false, false) => format!("{} (ngày {})", c.note.trim(), c.date_vn),
+            (false, true) => format!("Cập nhật ngày {}", c.date_vn),
+            _ => c.note.clone(),
         };
-        ws_gv.write_number_with_format(r, 0, (idx + 1) as f64, &f_reg)?;
-        ws_gv.write_string_with_format(r, 1, hk_label, &f_reg)?;
-        ws_gv.write_string_with_format(r, 2, gv_name, &f_reg)?;
-        ws_gv.write_string_with_format(r, 3, phone, &f_reg)?;
-        ws_gv.write_string_with_format(r, 4, &subj_joined, &f_reg)?;
-        ws_gv.write_string_with_format(r, 5, "LT + TH", &f_reg)?;
-    }
-    for (ci, w) in [6, 10, 26, 15, 38, 18].iter().enumerate() {
-        ws_gv.set_column_width(ci as u16, *w as f64)?;
+        t.put("TT_THAY_DOI", &format!("G{}", r), note);
     }
 
-    // 6. DK_SHL (BM 03)
-    let ws_shl = wb.add_worksheet();
-    ws_shl.set_name("DK_SHL")?;
-    write_school_header(ws_shl, "BM 03", "ĐĂNG KÝ LỊCH SINH HOẠT LỚP", 4)?;
-    let h_shl = ["TT", "Ngày thực hiện / Dự kiến", "Nội dung sinh hoạt lớp", "Hình thức", "Trạng thái"];
-    for (ci, h) in h_shl.iter().enumerate() {
-        ws_shl.write_string_with_format(8, ci as u16, *h, &f_hdr)?;
-    }
-    for (idx, mt) in meetings.iter().enumerate() {
-        let r = (9 + idx) as u32;
-        ws_shl.write_number_with_format(r, 0, (idx + 1) as f64, &f_reg)?;
-        ws_shl.write_string_with_format(r, 1, &mt.date_vn, &f_reg)?;
-        ws_shl.write_string_with_format(r, 2, &mt.content, &f_reg)?;
-        ws_shl.write_string_with_format(r, 3, "Offline", &f_reg)?;
-        ws_shl.write_string_with_format(r, 4, "Đã thực hiện", &f_grn)?;
-    }
-    for (ci, w) in [6, 18, 46, 14, 16].iter().enumerate() {
-        ws_shl.set_column_width(ci as u16, *w as f64)?;
-    }
+    // ---------------- 9. BC_NGHI_HOC_HOC_PHI (5 khối tháng × 70 dòng) ----------------
+    const BLOCK_STARTS: [usize; 5] = [11, 82, 153, 224, 295];
+    for (bi, (y, m)) in blocks.iter().enumerate() {
+        let start = BLOCK_STARTS[bi];
+        let sh = "BC_NGHI_HOC_HOC_PHI";
+        t.set_str(sh, &format!("C{}", start), format!("Tháng {}", m));
+        let mc = month_code_of(*y, *m);
+        if mc.as_str() > target_month.as_str() {
+            continue; // tháng chưa tới — để trống cho GVCN
+        }
+        for (i, st) in stus.iter().take(70).enumerate() {
+            let r = start + 1 + i;
+            let lines: Vec<&crate::models::AttendanceLine> = all_att
+                .iter()
+                .filter(|a| a.student_id == st.id && a.month_code == mc)
+                .collect();
+            let absent = lines.iter().filter(|a| a.status == "absent").count();
+            let excused = lines.iter().filter(|a| a.status == "excused").count();
+            let total_off = absent + excused;
+            if total_off > 0 {
+                t.set_num(sh, &format!("F{}", r), total_off as f64);
+                let mut subs: Vec<String> = Vec::new();
+                for a in lines.iter().filter(|a| a.status == "absent" || a.status == "excused") {
+                    let s = a.subject_name.trim().to_string();
+                    if !s.is_empty() && !subs.contains(&s) {
+                        subs.push(s);
+                    }
+                }
+                let mut reason = format!("Vắng {} buổi", total_off);
+                if !subs.is_empty() {
+                    reason.push_str(&format!(" ({})", subs.join(", ")));
+                }
+                if excused > 0 {
+                    reason.push_str(&format!(" — có phép {} buổi", excused));
+                }
+                t.put(sh, &format!("G{}", r), reason);
+            }
 
-    // 7. BB_HOP_LOP (BM 05)
-    let ws_bb = wb.add_worksheet();
-    ws_bb.set_name("BB_HOP_LOP")?;
-    write_school_header(ws_bb, "BM 05", "NHẬT KÝ BIÊN BẢN HỌP LỚP", 9)?;
-    let h_bb = [
-        "TT", "Học kỳ", "Ngày họp", "Địa điểm", "Thành phần tham dự",
-        "Nội dung họp", "Ý kiến sinh viên", "Giờ kết thúc", "Thư ký", "Chủ tọa",
-    ];
-    for (ci, h) in h_bb.iter().enumerate() {
-        ws_bb.write_string_with_format(8, ci as u16, *h, &f_hdr)?;
-    }
-    for (idx, mt) in meetings.iter().enumerate() {
-        let r = (9 + idx) as u32;
-        ws_bb.write_number_with_format(r, 0, (idx + 1) as f64, &f_reg)?;
-        ws_bb.write_string_with_format(r, 1, hk_label, &f_reg)?;
-        ws_bb.write_string_with_format(r, 2, &mt.date_vn, &f_reg)?;
-        ws_bb.write_string_with_format(r, 3, &mt.location, &f_reg)?;
-        ws_bb.write_string_with_format(r, 4, &mt.participants, &f_reg)?;
-        ws_bb.write_string_with_format(r, 5, &mt.content, &f_reg)?;
-        ws_bb.write_string_with_format(r, 6, &mt.student_opinions, &f_reg)?;
-        ws_bb.write_string_with_format(r, 7, &mt.duration, &f_reg)?;
-        ws_bb.write_string_with_format(r, 8, &mt.note, &f_reg)?;
-        ws_bb.write_string_with_format(r, 9, &mt.chair_name, &f_reg)?;
-    }
-    for (ci, w) in [6, 9, 13, 16, 22, 38, 28, 14, 16, 18].iter().enumerate() {
-        ws_bb.set_column_width(ci as u16, *w as f64)?;
-    }
-
-    // 8. TT_THAY_DOI (BM 02)
-    let ws_tt = wb.add_worksheet();
-    ws_tt.set_name("TT_THAY_DOI")?;
-    write_school_header(ws_tt, "BM 02", "DANH SÁCH SINH VIÊN THAY ĐỔI THÔNG TIN", 6)?;
-    let h_tt = ["TT", "Học kỳ", "Họ và tên", "Mã SV", "Thông tin cũ (địa chỉ, SĐT...)", "Thông tin mới", "Ghi chú"];
-    for (ci, h) in h_tt.iter().enumerate() {
-        ws_tt.write_string_with_format(8, ci as u16, *h, &f_hdr)?;
-    }
-    for (idx, chg) in info_changes.iter().enumerate() {
-        let r = (9 + idx) as u32;
-        ws_tt.write_number_with_format(r, 0, (idx + 1) as f64, &f_reg)?;
-        ws_tt.write_string_with_format(r, 1, hk_label, &f_reg)?;
-        ws_tt.write_string_with_format(r, 2, &chg.student_name, &f_reg)?;
-        ws_tt.write_string_with_format(r, 3, &chg.student_code, &f_reg)?;
-        ws_tt.write_string_with_format(r, 4, &chg.old_info, &f_reg)?;
-        ws_tt.write_string_with_format(r, 5, &chg.new_info, &f_reg)?;
-        ws_tt.write_string_with_format(r, 6, &chg.note, &f_reg)?;
-    }
-    for (ci, w) in [6, 9, 24, 13, 28, 28, 24].iter().enumerate() {
-        ws_tt.set_column_width(ci as u16, *w as f64)?;
-    }
-
-    // 9. BC_NGHI_HOC_HOC_PHI (BM 06-07 — Đúng 13 cột form mẫu SharePoint)
-    let ws_bc = wb.add_worksheet();
-    ws_bc.set_name("BC_NGHI_HOC_HOC_PHI")?;
-    write_school_header(ws_bc, "BM 06-07", "BÁO CÁO SINH VIÊN NGHỈ HỌC & TÌNH HÌNH HỌC PHÍ", 12)?;
-    let h_bc = [
-        "TT", "Học kỳ", "Tháng", "Họ và tên", "Mã SV", "Số buổi nghỉ",
-        "Lý do nghỉ học", "Tình trạng học phí", "Lý do chưa nộp học phí",
-        "Đã liên hệ PH", "SĐT phụ huynh", "Mức độ cảnh báo", "Ghi chú",
-    ];
-    for (ci, h) in h_bc.iter().enumerate() {
-        ws_bc.write_string_with_format(9, ci as u16, *h, &f_hdr)?;
-    }
-
-    let mut abs_by_stu_month: HashMap<i64, HashMap<String, i32>> = HashMap::new();
-    for ln in &all_att {
-        if ln.status == "absent" && ln.month_code == target_month {
-            *abs_by_stu_month
-                .entry(ln.student_id)
-                .or_default()
-                .entry(ln.subject_name.clone())
-                .or_insert(0) += 1;
+            let tu = all_tuitions.iter().find(|x| x.student_id == st.id && x.month_code == mc);
+            let mut unpaid = false;
+            if let Some(tu) = tu {
+                let (lbl, why) = match tu.status.as_str() {
+                    "unpaid" => ("Chưa nộp", tu.reason.clone()),
+                    "withdrawing" => (
+                        "Chưa nộp",
+                        if tu.reason.trim().is_empty() { "Xin rút học phí".to_string() } else { tu.reason.clone() },
+                    ),
+                    "exempt" => ("Miễn giảm", String::new()),
+                    _ => ("Đã nộp", String::new()),
+                };
+                unpaid = lbl == "Chưa nộp";
+                t.put(sh, &format!("H{}", r), lbl);
+                t.put(sh, &format!("I{}", r), why);
+                t.put(sh, &format!("M{}", r), &tu.note);
+            }
+            let contacted = tu.map(|x| x.parent_contacted).unwrap_or(false)
+                || contact_logs.iter().any(|l| l.student_id == Some(st.id) && l.date.starts_with(mc.as_str()));
+            if contacted {
+                t.put(sh, &format!("J{}", r), "Đã liên hệ");
+            } else if total_off >= 3 || unpaid {
+                t.put(sh, &format!("J{}", r), "Chưa liên hệ");
+            }
         }
     }
-    let tuition_map: HashMap<(String, i64), _> = all_tuitions
-        .iter()
-        .map(|t| ((t.month_code.clone(), t.student_id), t))
-        .collect();
 
-    let month_short = target_month
-        .split('-')
-        .nth(1)
-        .and_then(|m| m.parse::<u32>().ok())
-        .map(|m| format!("Tháng {}", m))
-        .unwrap_or_else(|| target_month.clone());
-
-    ws_bc.write_string_with_format(10, 0, "THÁNG:", &f_sec)?;
-    ws_bc.write_string_with_format(10, 2, &month_short, &f_sec)?;
-    ws_bc.write_string_with_format(
-        10,
-        3,
-        &format!("Tổng SV nghỉ trong tháng: {} em ({} lượt)", kpi.period_absent_students, kpi.period_absent_turns),
-        &f_sec,
-    )?;
-    ws_bc.write_string_with_format(
-        10,
-        7,
-        &format!("SV chưa nộp / rút học phí: {} em", kpi.tuition_unpaid_count),
-        &f_sec,
-    )?;
-
-    for (idx, st) in stus.iter().enumerate() {
-        let r = (11 + idx) as u32;
-        let sub_map = abs_by_stu_month.get(&st.id);
-        let abs_cnt: i32 = sub_map.map(|m| m.values().sum()).unwrap_or(0);
-        let reason_str = if let Some(m) = sub_map {
-            let mut v: Vec<_> = m.iter().collect();
-            v.sort_by(|a, b| b.1.cmp(a.1));
-            format!(
-                "Nghỉ {} buổi ({})",
-                abs_cnt,
-                v.into_iter()
-                    .map(|(k, c)| format!("{} ({})", k, c))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            )
-        } else {
-            "Đi học đầy đủ".to_string()
-        };
-
-        let t_rec = tuition_map.get(&(target_month.clone(), st.id));
-        let t_status = t_rec
-            .map(|t| t.status.as_str())
-            .unwrap_or(st.current_tuition_status.as_str());
-        let t_reason = t_rec
-            .map(|t| if !t.reason.is_empty() { t.reason.as_str() } else { t.note.as_str() })
-            .unwrap_or(st.tuition_note.as_str());
-
-        let is_warn = abs_cnt >= 3 || t_status == "unpaid" || t_status == "withdrawing" || st.has_ban_risk;
-        let fmt = if st.has_ban_risk || st.absent_count >= 10 || t_status == "withdrawing" {
-            &f_red
-        } else if is_warn {
-            &f_yel
-        } else if abs_cnt == 0 {
-            &f_grn
-        } else {
-            &f_reg
-        };
-
-        let p_phone = if !st.father_phone.is_empty() { &st.father_phone } else { &st.mother_phone };
-        let lh_txt = if st.parent_contacted || abs_cnt >= 3 {
-            "Đã liên hệ PH"
-        } else if abs_cnt > 0 {
-            "Nhắc trực tiếp"
-        } else {
-            "—"
-        };
-        let warn_txt = if st.has_ban_risk {
-            "Báo động đỏ (Cấm thi)"
-        } else if is_warn {
-            "Cần chú ý"
-        } else {
-            "Bình thường"
-        };
-
-        ws_bc.write_number_with_format(r, 0, (idx + 1) as f64, fmt)?;
-        ws_bc.write_string_with_format(r, 1, hk_label, fmt)?;
-        ws_bc.write_string_with_format(r, 2, &month_short, fmt)?;
-        ws_bc.write_string_with_format(r, 3, &st.name, fmt)?;
-        ws_bc.write_string_with_format(r, 4, &st.code, fmt)?;
-        ws_bc.write_number_with_format(r, 5, abs_cnt as f64, fmt)?;
-        ws_bc.write_string_with_format(r, 6, &reason_str, fmt)?;
-        ws_bc.write_string_with_format(r, 7, tuition_label(t_status), fmt)?;
-        ws_bc.write_string_with_format(r, 8, t_reason, fmt)?;
-        ws_bc.write_string_with_format(r, 9, lh_txt, fmt)?;
-        ws_bc.write_string_with_format(r, 10, p_phone, fmt)?;
-        ws_bc.write_string_with_format(r, 11, warn_txt, fmt)?;
-        ws_bc.write_string_with_format(r, 12, &st.last_contact_note, fmt)?;
-    }
-    for (ci, w) in [6, 9, 11, 24, 13, 13, 36, 16, 24, 16, 15, 22, 28].iter().enumerate() {
-        ws_bc.set_column_width(ci as u16, *w as f64)?;
-    }
-
-    // 10. BC_VP_KT (BM 07-2/3)
-    let ws_vp = wb.add_worksheet();
-    ws_vp.set_name("BC_VP_KT")?;
-    write_school_header(ws_vp, "BM 07-2/3", "BÁO CÁO VI PHẠM & ĐỀ XUẤT KHEN THƯỞNG", 9)?;
-    let h_vp = [
-        "TT", "Học kỳ", "Tháng", "Họ và tên", "Mã SV", "Loại",
-        "Nội dung / Lý do", "Hình thức xử lý / khen thưởng", "Đã liên hệ PH", "Ghi chú",
-    ];
-    for (ci, h) in h_vp.iter().enumerate() {
-        ws_vp.write_string_with_format(9, ci as u16, *h, &f_hdr)?;
-    }
-    let mut vp_row = 10u32;
-    let mut vp_stt = 1u32;
-    for rec in &conducts {
-        ws_vp.write_number_with_format(vp_row, 0, vp_stt as f64, &f_reg)?;
-        ws_vp.write_string_with_format(vp_row, 1, hk_label, &f_reg)?;
-        ws_vp.write_string_with_format(vp_row, 2, &month_short, &f_reg)?;
-        ws_vp.write_string_with_format(vp_row, 3, &rec.student_name, &f_reg)?;
-        ws_vp.write_string_with_format(vp_row, 4, &rec.student_code, &f_reg)?;
-        ws_vp.write_string_with_format(vp_row, 5, if rec.record_type == "reward" { "Khen thưởng" } else { "Vi phạm" }, &f_reg)?;
-        ws_vp.write_string_with_format(vp_row, 6, &rec.reason, &f_reg)?;
-        ws_vp.write_string_with_format(vp_row, 7, &rec.action_taken, &f_reg)?;
-        ws_vp.write_string_with_format(
-            vp_row,
-            8,
-            match rec.parent_contacted.as_str() {
+    // ---------------- 10. BC_VP_KT ----------------
+    let mut cds: Vec<&crate::models::ConductRecord> = conducts.iter().filter(|c| in_scope(&c.date)).collect();
+    cds.sort_by(|a, b| a.date.cmp(&b.date));
+    for (i, c) in cds.iter().take(30).enumerate() {
+        let r = 11 + i;
+        let sh = "BC_VP_KT";
+        t.put(sh, &format!("C{}", r), month_label_of_date(&c.date));
+        t.put(sh, &format!("D{}", r), &c.student_name);
+        t.put(sh, &format!("F{}", r), if c.record_type == "reward" { "Khen thưởng" } else { "Vi phạm" });
+        t.put(sh, &format!("G{}", r), &c.reason);
+        t.put(sh, &format!("H{}", r), &c.action_taken);
+        t.put(
+            sh,
+            &format!("I{}", r),
+            match c.parent_contacted.as_str() {
                 "yes" => "Đã liên hệ",
                 "no" => "Chưa liên hệ",
                 _ => "Không cần",
             },
-            &f_reg,
-        )?;
-        ws_vp.write_string_with_format(vp_row, 9, &rec.note, &f_reg)?;
-        vp_row += 1;
-        vp_stt += 1;
+        );
+        t.put(sh, &format!("J{}", r), &c.note);
     }
-    if conducts.is_empty() {
-        for st in stus.iter().filter(|s| s.has_ban_risk || s.absent_count >= 10) {
-            ws_vp.write_number_with_format(vp_row, 0, vp_stt as f64, &f_red)?;
-            ws_vp.write_string_with_format(vp_row, 1, hk_label, &f_red)?;
-            ws_vp.write_string_with_format(vp_row, 2, &month_short, &f_red)?;
-            ws_vp.write_string_with_format(vp_row, 3, &st.name, &f_red)?;
-            ws_vp.write_string_with_format(vp_row, 4, &st.code, &f_red)?;
-            ws_vp.write_string_with_format(vp_row, 5, "Vi phạm", &f_red)?;
-            ws_vp.write_string_with_format(
-                vp_row,
-                6,
-                &format!("Nghỉ học không phép {} buổi trong kỳ ({})", st.absent_count, st.ban_risk_subjects),
-                &f_red,
-            )?;
-            ws_vp.write_string_with_format(vp_row, 7, "Cảnh báo học tập, yêu cầu viết bản kiểm điểm & liên hệ PH", &f_red)?;
-            ws_vp.write_string_with_format(vp_row, 8, if st.parent_contacted { "Đã liên hệ" } else { "Cần liên hệ" }, &f_red)?;
-            ws_vp.write_string_with_format(vp_row, 9, "Tự động tổng hợp từ dữ liệu điểm danh", &f_red)?;
-            vp_row += 1;
-            vp_stt += 1;
+
+    // ---------------- 11. PHAN_ANH ----------------
+    let mut pas: Vec<&crate::models::ContactLog> = contact_logs.iter().filter(|l| in_scope(&l.date)).collect();
+    pas.sort_by(|a, b| a.date.cmp(&b.date));
+    let class_full = if khoa.is_empty() { lop.clone() } else { format!("Lớp {} {}", lop, khoa) };
+    for (i, l) in pas.iter().take(30).enumerate() {
+        let r = 11 + i;
+        let sh = "PHAN_ANH";
+        t.put(sh, &format!("C{}", r), month_label_of_date(&l.date));
+        t.put(
+            sh,
+            &format!("D{}", r),
+            match l.source.as_str() {
+                "parent" => "Phụ huynh",
+                "student" => "Sinh viên",
+                "teacher" => "Giáo viên",
+                _ => "GVCN",
+            },
+        );
+        t.put(sh, &format!("E{}", r), &l.reporter_name);
+        let sv = if l.student_name.trim().is_empty() { class_full.clone() } else { l.student_name.clone() };
+        t.put(sh, &format!("F{}", r), sv);
+        t.put(sh, &format!("G{}", r), &l.content);
+        t.put(sh, &format!("H{}", r), if l.state == "resolved" { "Đã xử lý" } else { "Chưa xử lý" });
+        t.put(sh, &format!("I{}", r), &l.note);
+    }
+
+    // ---------------- 3. DANH_MUC_CV — chỉ ghi "thời gian thực tế" khi phần mềm có bằng chứng ----------------
+    if !cbl.is_empty() {
+        t.put("DANH_MUC_CV", "C8", format!("Đã kiện toàn ({} cán sự)", cbl.len()));
+    }
+    if let Some(first) = ics.first() {
+        t.put("DANH_MUC_CV", "C10", &first.date_vn);
+    }
+    if let Some(first) = mts.first() {
+        t.put("DANH_MUC_CV", "C11", &first.date_vn);
+    }
+    let tm_lbl = format!(
+        "Đến Tháng {}/{}",
+        target_month.get(5..7).and_then(|s| s.parse::<u32>().ok()).unwrap_or(0),
+        target_month.get(0..4).unwrap_or("")
+    );
+    t.put("DANH_MUC_CV", "C16", format!("Hàng tháng ({})", tm_lbl));
+    if !held.is_empty() {
+        let ds: Vec<String> = held.iter().map(|m| m.date_vn.clone()).collect();
+        t.put("DANH_MUC_CV", "C19", ds.join(" & "));
+    }
+    if !pas.is_empty() {
+        t.put("DANH_MUC_CV", "C21", format!("Thường xuyên ({} lượt)", pas.len()));
+    }
+    if !cds.is_empty() {
+        t.put("DANH_MUC_CV", "C23", format!("{} trường hợp ({})", cds.len(), tm_lbl));
+    }
+
+    let raw = t.save()?;
+    let safe_cls = cls.name.replace(' ', "_");
+    let fname = format!("Bao_Cao_Thang_GVCN_{}_{}.xlsx", safe_cls, target_month);
+    Ok((fname, raw))
+}
+
+#[cfg(test)]
+mod monthly_tests {
+    use super::*;
+
+    #[test]
+    fn test_semester_blocks() {
+        let (hk, b) = semester_blocks("2026-10");
+        assert_eq!(hk, "I");
+        assert_eq!(b, vec![(2026, 9), (2026, 10), (2026, 11), (2026, 12), (2027, 1)]);
+        let (hk, b) = semester_blocks("2027-01");
+        assert_eq!(hk, "I");
+        assert_eq!(b[0], (2026, 9));
+        let (hk, b) = semester_blocks("2027-03");
+        assert_eq!(hk, "II");
+        assert_eq!(b[0], (2027, 2));
+    }
+
+    #[test]
+    fn test_template_has_all_11_sheets() {
+        let t = crate::report_template::TemplateFiller::open(MONTHLY_TEMPLATE).unwrap();
+        for s in [
+            "TRANG_CHU", "DS_SV", "DANH_MUC_CV", "DS_CBL", "DS_GV", "DK_SHL", "BB_HOP_LOP",
+            "TT_THAY_DOI", "BC_NGHI_HOC_HOC_PHI", "BC_VP_KT", "PHAN_ANH",
+        ] {
+            assert!(t.has_sheet(s), "thiếu sheet {}", s);
         }
     }
-    for (ci, w) in [6, 9, 11, 24, 13, 14, 38, 32, 14, 24].iter().enumerate() {
-        ws_vp.set_column_width(ci as u16, *w as f64)?;
-    }
-
-    // 11. PHAN_ANH (BM 07-4/5/6)
-    let ws_pa = wb.add_worksheet();
-    ws_pa.set_name("PHAN_ANH")?;
-    write_school_header(ws_pa, "BM 07-4/5/6", "TỔNG HỢP Ý KIẾN PHẢN ÁNH (PHỤ HUYNH / SINH VIÊN / GIÁO VIÊN)", 8)?;
-    let h_pa = [
-        "TT", "Học kỳ", "Tháng", "Nguồn", "Người phản ánh",
-        "SV liên quan", "Nội dung ý kiến", "Đã xử lý", "Ghi chú",
-    ];
-    for (ci, h) in h_pa.iter().enumerate() {
-        ws_pa.write_string_with_format(9, ci as u16, *h, &f_hdr)?;
-    }
-    for (idx, log) in contact_logs.iter().enumerate() {
-        let r = (10 + idx) as u32;
-        let src_lbl = match log.source.as_str() {
-            "parent" => "Phụ huynh",
-            "student" => "Sinh viên",
-            "teacher" => "Giáo viên",
-            _ => "GVCN",
-        };
-        ws_pa.write_number_with_format(r, 0, (idx + 1) as f64, &f_reg)?;
-        ws_pa.write_string_with_format(r, 1, hk_label, &f_reg)?;
-        ws_pa.write_string_with_format(r, 2, &month_short, &f_reg)?;
-        ws_pa.write_string_with_format(r, 3, src_lbl, &f_reg)?;
-        ws_pa.write_string_with_format(r, 4, &log.reporter_name, &f_reg)?;
-        ws_pa.write_string_with_format(r, 5, &log.student_name, &f_reg)?;
-        ws_pa.write_string_with_format(r, 6, &log.content, &f_reg)?;
-        ws_pa.write_string_with_format(r, 7, if log.state == "resolved" { "Đã xử lý" } else { "Đang theo dõi" }, &f_reg)?;
-        ws_pa.write_string_with_format(r, 8, &log.note, &f_reg)?;
-    }
-    for (ci, w) in [6, 9, 11, 14, 22, 22, 42, 15, 26].iter().enumerate() {
-        ws_pa.set_column_width(ci as u16, *w as f64)?;
-    }
-
-    let raw = wb.save_to_buffer()?;
-    let safe_cls = cls.name.replace(' ', "_");
-    let fname = format!("Bao_Cao_GVCN_{}_{}.xlsx", safe_cls, target_month);
-    Ok((fname, raw))
 }

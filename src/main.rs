@@ -9,6 +9,7 @@ mod excel;
 mod models;
 mod parent_scripts;
 mod qlgg;
+mod report_template;
 mod ui;
 mod updater;
 
