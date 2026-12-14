@@ -115,27 +115,25 @@ fn render_topic_quickstart(ui: &mut egui::Ui) {
     });
 
     section_card(ui, "Bước 2: Chọn lớp chủ nhiệm & Đồng bộ dữ liệu", |ui| {
-        bullet(ui, "Chọn lớp: ", "Ở thanh màu đỏ trên cùng, chọn lớp chủ nhiệm (nếu phụ trách nhiều lớp) và chọn kỳ xem: Hôm nay / Tuần này / Tháng / Học kỳ.");
-        bullet(ui, "Đồng bộ QLGG: ", "Bấm nút \"Đồng bộ ngay\" ở thanh trên cùng để tải mới nhất danh sách sinh viên, điểm danh từng buổi và điểm quá trình/thi từ hệ thống Trường.");
+        bullet(ui, "Chọn lớp & kỳ xem: ", "Ở thanh trên cùng, chọn lớp chủ nhiệm (nếu phụ trách nhiều lớp) và chọn kỳ xem: Hôm nay / Tuần / Tháng / Cả kỳ.");
+        bullet(ui, "Đồng bộ QLGG: ", "Bấm nút \"Đồng bộ QLGG\" ở góc trên bên phải để tải mới nhất danh sách sinh viên, điểm danh từng buổi và điểm quá trình/thi từ hệ thống Trường.");
         bullet(ui, "Làm việc khi mất mạng: ", "Toàn bộ dữ liệu sau khi đồng bộ được lưu trong máy (SQLite), thầy/cô vẫn mở xem, ghi chú Sổ tay và xuất Excel bình thường ngay cả khi không có Internet.");
     });
 }
 
 fn render_topic_daily(ui: &mut egui::Ui) {
-    section_card(ui, "6 màn hình giám sát toàn diện ở thanh bên trái", |ui| {
-        bullet(ui, "1. Tổng quan & Việc hôm nay: ", "Nhìn ngay 5 chỉ số cốt lõi (Sĩ số, Tỷ lệ đi học, Cần gọi phụ huynh ngay, Sắp chạm ngưỡng cấm thi, Học phí tháng), xu hướng 4 tuần gần nhất và danh sách sinh viên cần chú ý với 1 câu kết luận rõ ràng.");
-        bullet(ui, "2. Tình hình từng Môn học: ", "Xem tỷ lệ chuyên cần, số SV nguy cơ cấm thi và biểu đồ phân bố điểm (<5, 5–6.9, 7–8.4, ≥8.5) theo từng môn học.");
-        bullet(ui, "3. Sổ Chuyên cần & Điểm: ", "Bảng ma trận Sinh viên × Môn học. Mặc định hiển thị gọn chế độ Sổ Chuyên cần (Đi đủ / Nghỉ X buổi / Sắp cấm / Cấm thi), có thể chuyển 1-click sang Sổ Điểm hoặc Xem cả hai.");
-        bullet(ui, "4. Theo dõi Ngày–Tuần–Tháng: ", "Tra cứu chi tiết ai nghỉ học theo từng ngày cụ thể, tổng hợp theo tuần/tháng và phát hiện sớm sinh viên nghỉ liền nhiều ngày.");
-        bullet(ui, "5. Danh sách SV & Học phí: ", "Tra cứu hồ sơ, SĐT sinh viên/phụ huynh và cập nhật nhanh tình trạng nộp học phí (Đã nộp / Chưa nộp / Miễn giảm) + lý do.");
-        bullet(ui, "6. Sổ tay Cuối tháng: ", "Ghi nhận Phản ánh (PH/SV/GV), Vi phạm & Khen thưởng, Biên bản họp lớp và Sinh viên thay đổi thông tin để tự động đổ vào Báo cáo tháng.");
+    section_card(ui, "4 phần quản lý trọng tâm ở thanh bên trái", |ui| {
+        bullet(ui, "1. Tổng quan cả lớp: ", "Xem trọn 4 trụ cột sức khỏe lớp (Chuyên cần + xu hướng 4 tuần, Học tập & Phổ điểm 4 mức, Học phí tháng, Mức độ cần quan tâm), Bảng tổng quan từng Môn học, Việc cần xử lý hôm nay và Danh sách sinh viên cần chú ý.");
+        bullet(ui, "2. Hồ sơ từng Sinh viên: ", "Bố cục 2 cột rộng — chọn nhanh hoặc bấm Trước/Tiếp ở danh sách lớp bên trái để xem trọn Lý lịch/Gia đình, 4 mốc thời gian, Bảng hợp nhất Chuyên cần & Điểm GK/CK từng môn, 12 mẫu trao đổi PH và Dòng thời gian.");
+        bullet(ui, "3. Ma trận & Lịch điểm danh: ", "Bảng ma trận Sinh viên × Môn học (Chuyên cần / Điểm số / Kết hợp cả 2) kèm Bản đồ chuyên cần theo ngày, Cảnh báo nghỉ nhiều ngày liên tiếp và Biểu đồ Tuần/Tháng.");
+        bullet(ui, "4. Học phí & Báo cáo tháng: ", "Cập nhật nhanh Học phí tháng, Checklist hoàn thiện 5 bước và ghi Sổ tay (Phản ánh, Vi phạm/Khen thưởng, Họp lớp, Thay đổi thông tin) trước khi xuất 11 sheet chuẩn mẫu Trường.");
     });
 }
 
 fn render_topic_parent(ui: &mut egui::Ui) {
-    section_card(ui, "Mở Hồ sơ nhanh 360° của từng sinh viên", |ui| {
-        bullet(ui, "Cách mở: ", "Nhấp trực tiếp vào tên sinh viên ở bất kỳ bảng nào (hoặc bấm nút \"Hồ sơ\") → bảng Hồ sơ nhanh sẽ trượt ra bên phải.");
-        bullet(ui, "Tóm tắt 3 dòng đọc trực tiếp: ", "Ngay đầu hồ sơ có sẵn 3 dòng tóm tắt Đi học — Học tập — Học phí để GVCN đọc ngay khi đang gọi điện cho phụ huynh.");
+    section_card(ui, "Mở Hồ sơ chi tiết 360° của từng sinh viên", |ui| {
+        bullet(ui, "Cách mở: ", "Chọn mục \"Hồ sơ từng Sinh viên\" ở thanh bên trái hoặc bấm vào tên sinh viên / nút \"Hồ sơ 360°\" ở bất kỳ bảng nào.");
+        bullet(ui, "Đầy đủ trên 1 màn hình: ", "Thấy ngay chỉ số Chuyên cần/ĐTB/Học phí, SĐT Bố/Mẹ kèm nút Zalo, bảng chi tiết từng môn và lịch sử nghỉ gần nhất để trao đổi ngay khi gọi phụ huynh.");
     });
 
     section_card(ui, "Sử dụng 12 mẫu lý do trao đổi Phụ huynh", |ui| {
@@ -147,15 +145,15 @@ fn render_topic_parent(ui: &mut egui::Ui) {
 
 fn render_topic_monthly_report(ui: &mut egui::Ui) {
     section_card(ui, "Quy trình 3 bước xuất Báo cáo cuối tháng chuẩn mẫu Trường", |ui| {
-        bullet(ui, "Bước 1 — Đồng bộ & rà soát Học phí: ", "Bấm \"Đồng bộ ngay\" để cập nhật đủ điểm danh tháng báo cáo. Vào mục \"Danh sách SV & Học phí\" cập nhật trạng thái nộp học phí các bạn chưa nộp.");
-        bullet(ui, "Bước 2 — Hoàn thiện Sổ tay Cuối tháng: ", "Vào mục \"Sổ tay Cuối tháng\", xem Checklist hoàn thiện và bổ sung các mục phát sinh (Phản ánh, Vi phạm/Khen thưởng, Biên bản họp lớp, Thay đổi thông tin).");
-        bullet(ui, "Bước 3 — Xuất file Excel: ", "Chọn đúng Tháng báo cáo ở thanh trên cùng → bấm nút \"Xuất BM 00–07\" → chọn nơi lưu file .xlsx.");
+        bullet(ui, "Bước 1 — Đồng bộ & rà soát Học phí: ", "Bấm \"Đồng bộ QLGG\" để cập nhật đủ điểm danh tháng báo cáo. Vào mục \"Học phí & Báo cáo tháng\" cập nhật trạng thái nộp học phí các bạn chưa nộp.");
+        bullet(ui, "Bước 2 — Hoàn thiện Checklist & Sổ tay: ", "Kiểm tra thanh Checklist 5 bước ngay đầu màn hình và bổ sung các mục phát sinh (Phản ánh, Vi phạm/Khen thưởng, Biên bản họp lớp, Thay đổi thông tin).");
+        bullet(ui, "Bước 3 — Xuất file Excel: ", "Chọn đúng Tháng báo cáo ở thanh trên cùng → bấm nút \"Xuất Báo cáo Tháng\" → chọn nơi lưu file .xlsx.");
     });
 
     section_card(ui, "Giữ nguyên 100% bố cục & công thức file mẫu 11 Sheet", |ui| {
         bullet(ui, "Cấu trúc chuẩn: ", "File xuất ra giữ nguyên tuyệt đối bố cục, màu nền, viền, liên kết điều hướng và công thức tự động của cả 11 sheet (TRANG_CHU, DS_SV, DANH_MUC_CV, DS_CBL, DS_GV, DK_SHL, BB_HOP_LOP, TT_THAY_DOI, BC_NGHI_HOC_HOC_PHI, BC_VP_KT, PHAN_ANH).");
         bullet(ui, "Tự động tính Dashboard: ", "Khi mở bằng Microsoft Excel, trang TRANG_CHU tự động tổng hợp Sĩ số, Lượt SV nghỉ học, % Học phí đã nộp, Vi phạm/Khen thưởng và Phản ánh chưa xử lý từ dữ liệu phần mềm đã điền.");
-        bullet(ui, "Ghi chú thêm: ", "Ngoài \"Xuất BM 00–07\", nút \"Excel Kỳ lọc\" dùng khi thầy/cô muốn xuất nhanh bảng điểm danh/học phí của riêng tuần hoặc ngày đang lọc.");
+        bullet(ui, "Ghi chú thêm: ", "Ngoài \"Xuất Báo cáo Tháng\", có thể bấm \"Xuất Excel Kỳ đang lọc\" trong menu Help hoặc Sổ tay khi cần bảng điểm danh riêng của tuần/ngày đang lọc.");
     });
 }
 

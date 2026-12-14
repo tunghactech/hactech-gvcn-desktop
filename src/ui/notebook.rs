@@ -1,9 +1,10 @@
-use egui::{RichText, Ui};
+use egui::{Color32, RichText, Rounding, Ui, Vec2};
 use egui_extras::{Column, TableBuilder};
 
 use crate::db::Database;
 use crate::models::ClassFullAnalytics;
 use crate::qlgg::today_vn;
+use crate::ui::students_tuition;
 use crate::ui::theme::{self, *};
 use crate::ui::UiAction;
 
@@ -32,11 +33,14 @@ pub struct NotebookForms {
     pub ic_note: String,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn render_notebook(
     ui: &mut Ui,
     db: &Database,
     data: &ClassFullAnalytics,
     subtab: &mut usize,
+    stu_search: &mut String,
+    alert_filter: &mut String,
     form: &mut NotebookForms,
     actions: &mut Vec<UiAction>,
 ) {
@@ -64,89 +68,142 @@ pub fn render_notebook(
         }
     }
 
+    // KHỐI TRÊN: TRUNG TÂM HOÀN THIỆN & XUẤT BÁO CÁO THÁNG 11 SHEET
     theme::card_frame().show(ui, |ui| {
-        ui.label(
-            RichText::new(format!(
-                "Checklist hoàn thiện Sổ tay GVCN Tháng {} (BM 00 – BM 07)",
-                data.dashboard.selected_month
-            ))
-            .size(14.5)
-            .strong()
-            .color(BRAND),
-        );
-        ui.add_space(4.0);
-        let k = &data.dashboard.kpi;
         ui.horizontal_wrapped(|ui| {
-            theme::badge(
-                ui,
-                &format!("✓ Danh sách lớp: {} sinh viên", k.student_count),
-                SUCCESS,
-                SUCCESS_BG,
-            );
-            if k.tuition_unpaid_count == 0 {
-                theme::badge(ui, "✓ Học phí tháng: Đã hoàn thành 100%", SUCCESS, SUCCESS_BG);
-            } else {
-                theme::badge(
-                    ui,
-                    &format!("! Học phí tháng: Còn {} em chưa đóng", k.tuition_unpaid_count),
-                    WARN,
-                    WARN_BG,
+            ui.vertical(|ui| {
+                ui.label(
+                    RichText::new(format!(
+                        "Trung tâm Hoàn thiện & Xuất Báo cáo Tháng {} (BM 00–07 chuẩn 11 Sheet)",
+                        data.dashboard.selected_month
+                    ))
+                    .size(15.5)
+                    .strong()
+                    .color(BRAND),
                 );
-            }
-            if !data.dashboard.contact_logs.is_empty() {
-                theme::badge(
-                    ui,
-                    &format!("✓ Nhật ký gọi phụ huynh: {} lượt", data.dashboard.contact_logs.len()),
-                    SUCCESS,
-                    SUCCESS_BG,
+                ui.label(
+                    RichText::new("Giữ nguyên 100% bố cục, màu sắc và công thức file mẫu Trường; tự động điền dữ liệu phần mềm vào đủ 11 sheet.")
+                        .size(12.0)
+                        .color(TEXT_MUTED),
                 );
-            } else {
-                theme::badge(ui, "! Nhật ký gọi phụ huynh: Chưa ghi lượt nào", WARN, WARN_BG);
-            }
-            if !data.dashboard.meeting_records.is_empty() {
-                theme::badge(
-                    ui,
-                    &format!("✓ Biên bản họp lớp: {} buổi", data.dashboard.meeting_records.len()),
-                    SUCCESS,
-                    SUCCESS_BG,
-                );
-            } else {
-                theme::badge(ui, "! Biên bản họp lớp: Chưa nhập", DANGER, DANGER_BG);
-            }
+            });
+
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.add(theme::primary_button("Xuất Báo cáo Tháng (.xlsx)")).clicked() {
+                    actions.push(UiAction::ExportMonthly);
+                }
+                if ui.add(theme::secondary_button("Xuất Excel Kỳ đang lọc")).clicked() {
+                    actions.push(UiAction::ExportPeriod);
+                }
+            });
         });
+
         ui.add_space(8.0);
+        let k = &data.dashboard.kpi;
+        let pending_feedbacks = data
+            .dashboard
+            .contact_logs
+            .iter()
+            .filter(|c| c.state != "resolved")
+            .count();
+
+        ui.columns(5, |cols| {
+            checklist_box(
+                &mut cols[0],
+                "1. Danh sách SV (DS_SV)",
+                &format!("{}/{} đầy đủ ✓", k.student_count, k.student_count),
+                true,
+            );
+            checklist_box(
+                &mut cols[1],
+                "2. Học phí tháng",
+                &if k.tuition_unpaid_count == 0 {
+                    "Đã hoàn thành 100% ✓".to_string()
+                } else {
+                    format!("Còn {} em chưa nộp ⚠", k.tuition_unpaid_count)
+                },
+                k.tuition_unpaid_count == 0,
+            );
+            checklist_box(
+                &mut cols[2],
+                "3. Họp lớp (BB_HOP_LOP)",
+                &if data.dashboard.meeting_records.is_empty() {
+                    "Chưa nhập biên bản ⚠".to_string()
+                } else {
+                    format!("Đã ghi {} buổi ✓", data.dashboard.meeting_records.len())
+                },
+                !data.dashboard.meeting_records.is_empty(),
+            );
+            checklist_box(
+                &mut cols[3],
+                "4. Phản ánh (PHAN_ANH)",
+                &if pending_feedbacks == 0 && !data.dashboard.contact_logs.is_empty() {
+                    format!("Đã xử lý {} mục ✓", data.dashboard.contact_logs.len())
+                } else if data.dashboard.contact_logs.is_empty() {
+                    "Chưa có ghi nhận ⚠".to_string()
+                } else {
+                    format!("{} mục chờ xử lý ⚠", pending_feedbacks)
+                },
+                pending_feedbacks == 0 && !data.dashboard.contact_logs.is_empty(),
+            );
+            checklist_box(
+                &mut cols[4],
+                "5. Vi phạm & KT (BC_VP_KT)",
+                &format!("{} bản ghi ✓", data.dashboard.conduct_records.len()),
+                true,
+            );
+        });
+
+        ui.add_space(10.0);
         ui.horizontal_wrapped(|ui| {
-            ui.selectable_value(
-                subtab,
-                0,
-                format!("Nhật ký gọi Phụ huynh ({})", data.dashboard.contact_logs.len()),
-            );
-            ui.selectable_value(
-                subtab,
-                1,
-                format!("Vi phạm – Khen thưởng ({})", data.dashboard.conduct_records.len()),
-            );
-            ui.selectable_value(
-                subtab,
-                2,
-                format!("Biên bản Họp lớp ({})", data.dashboard.meeting_records.len()),
-            );
-            ui.selectable_value(
-                subtab,
-                3,
-                format!("Thay đổi thông tin SV ({})", data.dashboard.info_changes.len()),
-            );
+            let tabs = [
+                (0usize, format!("Học phí Tháng ({})", data.dashboard.students.len())),
+                (1usize, format!("Ý kiến Phản ánh ({})", data.dashboard.contact_logs.len())),
+                (2usize, format!("Vi phạm & Khen thưởng ({})", data.dashboard.conduct_records.len())),
+                (3usize, format!("Họp lớp & Lịch SHL ({})", data.dashboard.meeting_records.len())),
+                (4usize, format!("Thay đổi Thông tin ({})", data.dashboard.info_changes.len())),
+            ];
+            for (idx, lbl) in tabs {
+                let active = *subtab == idx;
+                let btn = egui::Button::new(
+                    RichText::new(lbl)
+                        .size(12.5)
+                        .strong()
+                        .color(if active { Color32::WHITE } else { TEXT_MAIN }),
+                )
+                .fill(if active { BRAND } else { BG_APP })
+                .rounding(Rounding::same(6.0));
+                if ui.add(btn).clicked() {
+                    *subtab = idx;
+                }
+            }
         });
     });
 
     ui.add_space(8.0);
 
     match *subtab {
-        0 => render_contact_logs(ui, db, cid, teacher_name, data, form, actions),
-        1 => render_conducts(ui, db, cid, data, form, actions),
-        2 => render_meetings(ui, db, cid, teacher_name, data, form, actions),
+        0 => students_tuition::render_students_tuition(ui, data, stu_search, alert_filter, actions),
+        1 => render_contact_logs(ui, db, cid, teacher_name, data, form, actions),
+        2 => render_conducts(ui, db, cid, data, form, actions),
+        3 => render_meetings(ui, db, cid, teacher_name, data, form, actions),
         _ => render_info_changes(ui, db, cid, data, form, actions),
     }
+}
+
+fn checklist_box(ui: &mut Ui, title: &str, detail: &str, ok: bool) {
+    let (fg, bg) = if ok { (SUCCESS, SUCCESS_BG) } else { (WARN, WARN_BG) };
+    egui::Frame::none()
+        .fill(bg)
+        .stroke(egui::Stroke::new(0.8_f32, fg))
+        .rounding(Rounding::same(6.0))
+        .inner_margin(egui::Margin::symmetric(8.0, 6.0))
+        .show(ui, |ui| {
+            ui.set_min_height(42.0);
+            ui.set_min_width(Vec2::ZERO.x);
+            ui.label(RichText::new(title).size(11.0).strong().color(TEXT_MAIN));
+            ui.label(RichText::new(detail).size(11.5).strong().color(fg));
+        });
 }
 
 fn render_contact_logs(
@@ -189,25 +246,25 @@ fn render_contact_logs(
                     .hint_text("Kết quả / Ghi chú")
                     .desired_width(170.0),
             );
-            if ui.add(theme::primary_button("+ Lưu nhật ký")).clicked() {
-                if !form.log_content.trim().is_empty() {
-                    let today = today_vn().format("%Y-%m-%d").to_string();
-                    let _ = db.add_contact_log(
-                        cid,
-                        form.log_student_id,
-                        &today,
-                        &form.log_source,
-                        teacher_name,
-                        "",
-                        form.log_content.trim(),
-                        &form.log_state,
-                        form.log_note.trim(),
-                    );
-                    form.log_content.clear();
-                    form.log_note.clear();
-                    actions.push(UiAction::Toast("Đã thêm nhật ký liên hệ PH.".into(), false));
-                    actions.push(UiAction::ReloadData);
-                }
+            if ui.add(theme::primary_button("+ Lưu nhật ký")).clicked()
+                && !form.log_content.trim().is_empty()
+            {
+                let today = today_vn().format("%Y-%m-%d").to_string();
+                let _ = db.add_contact_log(
+                    cid,
+                    form.log_student_id,
+                    &today,
+                    &form.log_source,
+                    teacher_name,
+                    "",
+                    form.log_content.trim(),
+                    &form.log_state,
+                    form.log_note.trim(),
+                );
+                form.log_content.clear();
+                form.log_note.clear();
+                actions.push(UiAction::Toast("Đã thêm nhật ký liên hệ PH.".into(), false));
+                actions.push(UiAction::ReloadData);
             }
         });
         ui.add_space(8.0);
@@ -215,11 +272,11 @@ fn render_contact_logs(
         TableBuilder::new(ui)
             .id_salt("nb_log_tbl")
             .striped(true)
-            .max_scroll_height(420.0)
+            .max_scroll_height(400.0)
             .column(Column::initial(90.0))
             .column(Column::initial(150.0))
             .column(Column::remainder().at_least(220.0))
-            .column(Column::initial(95.0))
+            .column(Column::initial(105.0))
             .column(Column::initial(55.0))
             .header(24.0, |mut h| {
                 h.col(|ui| { ui.strong("Ngày"); });
@@ -242,8 +299,17 @@ fn render_contact_logs(
                             ui.label(txt);
                         });
                         row.col(|ui| {
-                            let (fg, bg) = if c.state == "resolved" { (SUCCESS, SUCCESS_BG) } else { (WARN, WARN_BG) };
-                            theme::badge(ui, if c.state == "resolved" { "Đã XL" } else { "Theo dõi" }, fg, bg);
+                            let (fg, bg) = if c.state == "resolved" {
+                                (SUCCESS, SUCCESS_BG)
+                            } else {
+                                (WARN, WARN_BG)
+                            };
+                            theme::badge(
+                                ui,
+                                if c.state == "resolved" { "Đã xử lý" } else { "Theo dõi" },
+                                fg,
+                                bg,
+                            );
                         });
                         row.col(|ui| {
                             if ui.small_button("Xóa").clicked() {
@@ -266,7 +332,7 @@ fn render_conducts(
     actions: &mut Vec<UiAction>,
 ) {
     theme::card_frame().show(ui, |ui| {
-        ui.label(RichText::new("Ghi nhận Vi phạm & Khen thưởng (BC_VP_KT - BM 04)").strong());
+        ui.label(RichText::new("Ghi nhận Vi phạm & Khen thưởng (BC_VP_KT)").strong());
         ui.horizontal_wrapped(|ui| {
             let sel_lbl = data
                 .dashboard
@@ -287,9 +353,21 @@ fn render_conducts(
             ui.selectable_value(&mut form.cd_type, "reward".to_string(), "Khen thưởng");
             ui.add(egui::TextEdit::singleline(&mut form.cd_reason).hint_text("Lý do / Nội dung...").desired_width(220.0));
             ui.add(egui::TextEdit::singleline(&mut form.cd_action).hint_text("Hình thức xử lý").desired_width(150.0));
-            if ui.add(theme::primary_button("+ Thêm")).clicked() && !form.cd_reason.trim().is_empty() && form.cd_student_id > 0 {
+            if ui.add(theme::primary_button("+ Thêm")).clicked()
+                && !form.cd_reason.trim().is_empty()
+                && form.cd_student_id > 0
+            {
                 let today = today_vn().format("%Y-%m-%d").to_string();
-                let _ = db.add_conduct_record(cid, form.cd_student_id, &today, &form.cd_type, form.cd_reason.trim(), form.cd_action.trim(), "yes", "");
+                let _ = db.add_conduct_record(
+                    cid,
+                    form.cd_student_id,
+                    &today,
+                    &form.cd_type,
+                    form.cd_reason.trim(),
+                    form.cd_action.trim(),
+                    "yes",
+                    "",
+                );
                 form.cd_reason.clear();
                 form.cd_action.clear();
                 actions.push(UiAction::Toast("Đã lưu ghi nhận VP/KT.".into(), false));
@@ -301,10 +379,10 @@ fn render_conducts(
         TableBuilder::new(ui)
             .id_salt("nb_cd_tbl")
             .striped(true)
-            .max_scroll_height(420.0)
+            .max_scroll_height(400.0)
             .column(Column::initial(90.0))
             .column(Column::initial(155.0))
-            .column(Column::initial(100.0))
+            .column(Column::initial(105.0))
             .column(Column::remainder())
             .column(Column::initial(55.0))
             .header(24.0, |mut h| {
@@ -320,8 +398,17 @@ fn render_conducts(
                         row.col(|ui| { ui.label(&r.date_vn); });
                         row.col(|ui| { ui.strong(&r.student_name); });
                         row.col(|ui| {
-                            let (fg, bg) = if r.record_type == "reward" { (SUCCESS, SUCCESS_BG) } else { (DANGER, DANGER_BG) };
-                            theme::badge(ui, if r.record_type == "reward" { "Khen thưởng" } else { "Vi phạm" }, fg, bg);
+                            let (fg, bg) = if r.record_type == "reward" {
+                                (SUCCESS, SUCCESS_BG)
+                            } else {
+                                (DANGER, DANGER_BG)
+                            };
+                            theme::badge(
+                                ui,
+                                if r.record_type == "reward" { "Khen thưởng" } else { "Vi phạm" },
+                                fg,
+                                bg,
+                            );
                         });
                         row.col(|ui| { ui.label(format!("{} ({})", r.reason, r.action_taken)); });
                         row.col(|ui| {
@@ -346,13 +433,15 @@ fn render_meetings(
     actions: &mut Vec<UiAction>,
 ) {
     theme::card_frame().show(ui, |ui| {
-        ui.label(RichText::new("Biên bản Họp lớp & Sinh hoạt lớp (BB_HOP_LOP)").strong());
+        ui.label(RichText::new("Biên bản Họp lớp & Đăng ký lịch Sinh hoạt lớp (BB_HOP_LOP / DK_SHL)").strong());
         ui.horizontal_wrapped(|ui| {
             ui.add(egui::TextEdit::singleline(&mut form.mt_date).hint_text("YYYY-MM-DD").desired_width(105.0));
             ui.add(egui::TextEdit::singleline(&mut form.mt_location).hint_text("Phòng / Địa điểm").desired_width(130.0));
             ui.add(egui::TextEdit::singleline(&mut form.mt_content).hint_text("Nội dung chính buổi họp...").desired_width(260.0));
             ui.add(egui::TextEdit::singleline(&mut form.mt_opinions).hint_text("Ý kiến sinh viên").desired_width(180.0));
-            if ui.add(theme::primary_button("+ Lưu biên bản")).clicked() && !form.mt_content.trim().is_empty() {
+            if ui.add(theme::primary_button("+ Lưu biên bản")).clicked()
+                && !form.mt_content.trim().is_empty()
+            {
                 let _ = db.add_meeting_record(
                     cid,
                     form.mt_date.trim(),
@@ -375,7 +464,7 @@ fn render_meetings(
         TableBuilder::new(ui)
             .id_salt("nb_mt_tbl")
             .striped(true)
-            .max_scroll_height(420.0)
+            .max_scroll_height(400.0)
             .column(Column::initial(95.0))
             .column(Column::initial(120.0))
             .column(Column::remainder())
@@ -433,9 +522,19 @@ fn render_info_changes(
             ui.add(egui::TextEdit::singleline(&mut form.ic_old).hint_text("Thông tin cũ").desired_width(160.0));
             ui.add(egui::TextEdit::singleline(&mut form.ic_new).hint_text("Thông tin mới").desired_width(160.0));
             ui.add(egui::TextEdit::singleline(&mut form.ic_note).hint_text("Ghi chú").desired_width(140.0));
-            if ui.add(theme::primary_button("+ Lưu")).clicked() && !form.ic_new.trim().is_empty() && form.ic_student_id > 0 {
+            if ui.add(theme::primary_button("+ Lưu")).clicked()
+                && !form.ic_new.trim().is_empty()
+                && form.ic_student_id > 0
+            {
                 let today = today_vn().format("%Y-%m-%d").to_string();
-                let _ = db.add_info_change(cid, form.ic_student_id, &today, form.ic_old.trim(), form.ic_new.trim(), form.ic_note.trim());
+                let _ = db.add_info_change(
+                    cid,
+                    form.ic_student_id,
+                    &today,
+                    form.ic_old.trim(),
+                    form.ic_new.trim(),
+                    form.ic_note.trim(),
+                );
                 form.ic_old.clear();
                 form.ic_new.clear();
                 form.ic_note.clear();
@@ -448,7 +547,7 @@ fn render_info_changes(
         TableBuilder::new(ui)
             .id_salt("nb_ic_tbl")
             .striped(true)
-            .max_scroll_height(420.0)
+            .max_scroll_height(400.0)
             .column(Column::initial(90.0))
             .column(Column::initial(155.0))
             .column(Column::remainder())

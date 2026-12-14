@@ -2,15 +2,29 @@
 set -euo pipefail
 
 APP_NAME="HactechGVCN"
-VERSION="2.2.2"
+VERSION="3.0.0"
+UNIVERSAL="${UNIVERSAL:-1}"
 
-echo "=== Building $APP_NAME v$VERSION for macOS ==="
-cargo build --release
+echo "=== Building $APP_NAME v$VERSION for macOS (UNIVERSAL=$UNIVERSAL) ==="
 
 mkdir -p "dist/${APP_NAME}.app/Contents/MacOS"
 mkdir -p "dist/${APP_NAME}.app/Contents/Resources"
 
-cp "target/release/hactech-gvcn-desktop" "dist/${APP_NAME}.app/Contents/MacOS/${APP_NAME}"
+if [ "$UNIVERSAL" = "1" ]; then
+  rustup target add aarch64-apple-darwin x86_64-apple-darwin
+  cargo build --release --target aarch64-apple-darwin
+  cargo build --release --target x86_64-apple-darwin
+  lipo -create \
+    "target/aarch64-apple-darwin/release/hactech-gvcn-desktop" \
+    "target/x86_64-apple-darwin/release/hactech-gvcn-desktop" \
+    -output "dist/${APP_NAME}.app/Contents/MacOS/${APP_NAME}"
+  PKG_NAME="${APP_NAME}-macOS-Universal.zip"
+else
+  cargo build --release
+  cp "target/release/hactech-gvcn-desktop" "dist/${APP_NAME}.app/Contents/MacOS/${APP_NAME}"
+  PKG_NAME="${APP_NAME}-macOS-$(uname -m).zip"
+fi
+
 chmod +x "dist/${APP_NAME}.app/Contents/MacOS/${APP_NAME}"
 
 cat > "dist/${APP_NAME}.app/Contents/Info.plist" <<EOF
@@ -32,12 +46,18 @@ cat > "dist/${APP_NAME}.app/Contents/Info.plist" <<EOF
   <string>${APP_NAME}</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>11.0</string>
   <key>NSHighResolutionCapable</key>
   <true/>
 </dict>
 </plist>
 EOF
 
+# Ký ad-hoc nội bộ (giúp Gatekeeper ổn định hơn trước khi phân phối nội bộ)
+codesign --force --deep --sign - "dist/${APP_NAME}.app" 2>/dev/null || true
+
 cd dist
-zip -r "${APP_NAME}-macOS-$(uname -m).zip" "${APP_NAME}.app"
-echo "Done! Package created at dist/${APP_NAME}-macOS-$(uname -m).zip"
+rm -f "${PKG_NAME}"
+zip -ry "${PKG_NAME}" "${APP_NAME}.app"
+echo "Done! Package created at dist/${PKG_NAME}"

@@ -31,7 +31,7 @@ fn main() -> eframe::Result<()> {
 
     let native_options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("HACTECH GVCN Desktop v2.2 — Quản lý Giáo viên Chủ nhiệm")
+            .with_title("HACTECH GVCN Desktop v3.0 — Quản lý Giáo viên Chủ nhiệm")
             .with_inner_size([1380.0, 860.0])
             .with_min_inner_size([1024.0, 680.0]),
         ..Default::default()

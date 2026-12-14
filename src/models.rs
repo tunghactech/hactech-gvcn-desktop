@@ -504,6 +504,7 @@ pub struct ActionInboxItem {
 }
 
 #[derive(Debug, Clone)]
+#[allow(dead_code)]
 pub struct SubjectStudentEntry {
     pub student_id: i64,
     pub student_code: String,

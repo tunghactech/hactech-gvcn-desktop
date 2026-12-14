@@ -1,10 +1,9 @@
 pub mod help;
-pub mod inspector;
 pub mod matrix;
 pub mod notebook;
 pub mod overview;
+pub mod student_360;
 pub mod students_tuition;
-pub mod subjects;
 pub mod temporal;
 pub mod theme;
 
@@ -24,11 +23,9 @@ use crate::updater::{self, UpdateInfo};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
     Overview,
-    Subjects,
-    Matrix,
-    Temporal,
-    StudentsTuition,
-    Notebook,
+    Student360,
+    MatrixTimeline,
+    TuitionNotebook,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,6 +38,10 @@ pub enum MatrixCellMode {
 #[derive(Debug, Clone)]
 pub enum UiAction {
     OpenInspector(i64, Option<String>),
+    Navigate(Screen),
+    FilterStudents(String),
+    ExportMonthly,
+    ExportPeriod,
     CopyText(String),
     UpdateTuition(i64, String, String),
     ReloadData,
@@ -56,33 +57,30 @@ pub struct GvcnApp {
     pub selected_class_id: Option<i64>,
     pub date_mode: String, // today | week | month | semester
     pub selected_month: String,
-    pub search_text: String,
+    pub overview_search: String,
+    pub overview_filter: String,
+    pub tuition_search: String,
     pub alert_filter: String, // all | risk | critical | unpaid | normal
 
     // Dữ liệu phân tích 4 trục đã tính sẵn
     pub data: Option<ClassFullAnalytics>,
 
-    // Trạng thái màn hình Môn học
-    pub selected_subject_idx: usize,
-
-    // Trạng thái màn hình Ma trận SV × Môn
+    // Trạng thái Phần 3 (Ma trận & Thời gian)
+    pub matrix_subtab: usize, // 0: Ma trận kết hợp + Preview ngày, 1: Chi tiết Ngày-Tuần-Tháng
+    pub matrix_search: String,
     pub matrix_mode: MatrixCellMode,
     pub matrix_only_risk: bool,
-
-    // Trạng thái màn hình Thời gian
-    pub temporal_subtab: usize, // 0: Heatmap ngày, 1: Tuần, 2: Tháng, 3: Nghỉ liên tiếp
+    pub temporal_subtab: usize,
     pub selected_day_iso: Option<String>,
 
-    // Trạng thái Sổ tay cuối tháng
-    pub notebook_subtab: usize, // 0: PHAN_ANH, 1: VP-KT, 2: Họp lớp, 3: Thay đổi TT
+    // Trạng thái Phần 4 (Học phí & Sổ tay cuối tháng)
+    pub notebook_subtab: usize, // 0: Học phí tháng, 1: PHAN_ANH, 2: VP-KT, 3: Họp lớp, 4: Thay đổi TT
     pub nb_form: notebook::NotebookForms,
 
-    // Trạng thái Inspector 360° trượt phải
-    pub inspector_open: bool,
+    // Trạng thái Phần 2 (Hồ sơ Chi tiết Từng Sinh viên 360°)
+    pub student360_state: student_360::Student360State,
     pub inspector_detail: Option<StudentDetailPayload>,
     pub inspector_focus_subject: Option<String>,
-    pub inspector_tab: usize, // 0: Điểm danh, 1: Điểm GK/CK, 2: Gia đình & Nhật ký
-    pub inspector_edit: inspector::InspectorEditState,
 
     // Trạng thái Tài khoản, Cookie/Token & Đồng bộ nền
     pub is_logged_in: bool,
@@ -135,21 +133,22 @@ impl GvcnApp {
             selected_class_id: None,
             date_mode: "month".to_string(),
             selected_month: today_vn().format("%Y-%m").to_string(),
-            search_text: String::new(),
+            overview_search: String::new(),
+            overview_filter: "attention".to_string(),
+            tuition_search: String::new(),
             alert_filter: "all".to_string(),
             data: None,
-            selected_subject_idx: 0,
-            matrix_mode: MatrixCellMode::AttendanceOnly,
+            matrix_subtab: 0,
+            matrix_search: String::new(),
+            matrix_mode: MatrixCellMode::Both,
             matrix_only_risk: false,
             temporal_subtab: 0,
             selected_day_iso: None,
             notebook_subtab: 0,
             nb_form: notebook::NotebookForms::default(),
-            inspector_open: false,
+            student360_state: student_360::Student360State::default(),
             inspector_detail: None,
             inspector_focus_subject: None,
-            inspector_tab: 0,
-            inspector_edit: inspector::InspectorEditState::default(),
             is_logged_in: false,
             show_login_modal: false,
             show_password_plain: false,
@@ -208,8 +207,20 @@ impl GvcnApp {
                 if self.selected_day_iso.is_none() {
                     self.selected_day_iso = full.temporal.days.first().map(|d| d.date.clone());
                 }
-                if self.selected_subject_idx >= full.subjects.len() {
-                    self.selected_subject_idx = 0;
+                // Nếu đang mở Student360 hoặc chưa chọn SV nào, sẵn sàng nạp SV đầu tiên khi cần
+                let cur_in_class = self
+                    .inspector_detail
+                    .as_ref()
+                    .map(|d| full.dashboard.students.iter().any(|s| s.id == d.profile.id))
+                    .unwrap_or(false);
+                if !cur_in_class {
+                    self.inspector_detail = None;
+                    if let Some(first_sid) = full.dashboard.students.first().map(|s| s.id) {
+                        if let Ok(detail) = build_student_detail_payload(&self.db, first_sid) {
+                            self.student360_state.edit.load_from(&detail.profile);
+                            self.inspector_detail = Some(detail);
+                        }
+                    }
                 }
                 self.data = Some(full);
             }
@@ -219,12 +230,12 @@ impl GvcnApp {
         }
     }
 
-    pub fn open_inspector(&mut self, student_id: i64, focus_subject: Option<String>) {
+    pub fn open_student_360(&mut self, student_id: i64, focus_subject: Option<String>) {
         if let Ok(detail) = build_student_detail_payload(&self.db, student_id) {
-            self.inspector_edit.load_from(&detail.profile);
+            self.student360_state.edit.load_from(&detail.profile);
             self.inspector_detail = Some(detail);
             self.inspector_focus_subject = focus_subject;
-            self.inspector_open = true;
+            self.screen = Screen::Student360;
         }
     }
 
@@ -355,34 +366,27 @@ impl GvcnApp {
         egui::TopBottomPanel::top("top_command_bar")
             .frame(
                 egui::Frame::none()
-                    .fill(BRAND)
-                    .inner_margin(Margin::symmetric(14.0, 8.0)),
+                    .fill(BG_CARD)
+                    .stroke(Stroke::new(1.0_f32, BORDER))
+                    .inner_margin(Margin::symmetric(14.0, 9.0)),
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(format!("HACTECH GVCN v{}", updater::CURRENT_VERSION))
-                            .color(Color32::WHITE)
-                            .strong()
-                            .size(15.5),
-                    );
-                    ui.separator();
-
-                    // Chọn lớp GVCN
+                    // Bên trái: Chọn lớp + Bộ chọn kỳ + Chọn tháng
                     let mut need_reload_top = false;
                     if let Some(d) = &self.data {
-                        let cur_cls_name = d
+                        let cur_cls_lbl = d
                             .dashboard
                             .selected_class
                             .as_ref()
-                            .map(|c| c.name.clone())
+                            .map(|c| format!("Lớp {} ({} SV)", c.name, d.dashboard.students.len()))
                             .unwrap_or_else(|| "Chưa có lớp".to_string());
                         let classes_snap = d.dashboard.classes.clone();
                         let months = d.dashboard.months_available.clone();
                         let mut next_cid = self.selected_class_id;
                         egui::ComboBox::from_id_salt("top_cls_combo")
-                            .selected_text(RichText::new(&cur_cls_name).strong())
-                            .width(150.0)
+                            .selected_text(RichText::new(&cur_cls_lbl).strong().color(TEXT_MAIN))
+                            .width(190.0)
                             .show_ui(ui, |ui| {
                                 for c in &classes_snap {
                                     let lbl = format!("{} ({} SV)", c.name, c.student_count);
@@ -397,36 +401,33 @@ impl GvcnApp {
                         if next_cid != self.selected_class_id {
                             self.selected_class_id = next_cid;
                             self.selected_day_iso = None;
-                            self.inspector_open = false;
+                            self.inspector_detail = None;
                             need_reload_top = true;
                         }
 
-                        // Chế độ thời gian nhanh
+                        ui.separator();
+
                         for (m_key, m_lbl) in [
                             ("today", "Hôm nay"),
                             ("week", "Tuần"),
                             ("month", "Tháng"),
-                            ("semester", "Học kỳ"),
+                            ("semester", "Cả kỳ"),
                         ] {
                             let active = self.date_mode == m_key;
                             let btn = egui::Button::new(
                                 RichText::new(m_lbl)
                                     .size(12.0)
-                                    .color(if active { BRAND } else { Color32::WHITE })
+                                    .color(if active { Color32::WHITE } else { TEXT_MAIN })
                                     .strong(),
                             )
-                            .fill(if active {
-                                Color32::WHITE
-                            } else {
-                                Color32::from_rgba_unmultiplied(255, 255, 255, 28)
-                            });
+                            .fill(if active { BRAND } else { BG_APP })
+                            .rounding(Rounding::same(6.0));
                             if ui.add(btn).clicked() && !active {
                                 self.date_mode = m_key.to_string();
                                 need_reload_top = true;
                             }
                         }
 
-                        // Chọn tháng
                         let mut next_month = self.selected_month.clone();
                         egui::ComboBox::from_id_salt("top_month_combo")
                             .selected_text(format!("T {}", next_month))
@@ -451,67 +452,18 @@ impl GvcnApp {
                         self.reload_data();
                     }
 
-                    // Các nút tác vụ bên phải
+                    // Bên phải: Help ▾, Xuất Báo cáo Tháng, Đồng bộ QLGG
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let sync_lbl = if self.syncing {
-                            "Đang đồng bộ..."
-                        } else {
-                            "Đồng bộ QLGG"
-                        };
-                        if ui
-                            .add_enabled(
-                                !self.syncing,
-                                egui::Button::new(RichText::new(sync_lbl).color(BRAND).strong())
-                                    .fill(Color32::WHITE),
-                            )
-                            .clicked()
-                        {
-                            self.trigger_sync(ctx);
-                        }
-                        if ui
-                            .add(
-                                egui::Button::new(
-                                    RichText::new("Sổ tay BM 00-07").color(Color32::BLACK).strong(),
-                                )
-                                .fill(Color32::from_rgb(0xFB, 0xBF, 0x24)),
-                            )
-                            .clicked()
-                        {
-                            self.export_excel_dialog("bm00_07", now);
-                        }
-                        if ui
-                            .add(
-                                egui::Button::new(
-                                    RichText::new("Tài khoản").color(Color32::WHITE).strong(),
-                                )
-                                .fill(Color32::from_rgba_unmultiplied(255, 255, 255, 35)),
-                            )
-                            .clicked()
-                        {
-                            self.show_login_modal = true;
-                        }
-                        if ui
-                            .add(
-                                egui::Button::new(
-                                    RichText::new("Excel Kỳ lọc").color(Color32::WHITE).strong(),
-                                )
-                                .fill(Color32::from_rgba_unmultiplied(255, 255, 255, 35)),
-                            )
-                            .clicked()
-                        {
-                            self.export_excel_dialog("period", now);
-                        }
-                        // Menu Help (Trợ giúp)
                         ui.menu_button(
-                            RichText::new("Help ▾").color(Color32::WHITE).strong(),
+                            RichText::new("Help ▾").color(TEXT_MAIN).strong(),
                             |ui| {
-                                ui.set_min_width(240.0);
+                                ui.set_min_width(245.0);
                                 if ui.button("Hướng dẫn sử dụng phần mềm (F1)").clicked() {
                                     self.help_topic = 0;
                                     self.show_help_modal = true;
                                     ui.close_menu();
                                 }
-                                if ui.button("Theo dõi lớp hàng ngày (6 góc nhìn)").clicked() {
+                                if ui.button("Theo dõi lớp hàng ngày (4 phần)").clicked() {
                                     self.help_topic = 1;
                                     self.show_help_modal = true;
                                     ui.close_menu();
@@ -527,6 +479,10 @@ impl GvcnApp {
                                     ui.close_menu();
                                 }
                                 ui.separator();
+                                if ui.button("Xuất nhanh Excel Kỳ đang lọc").clicked() {
+                                    self.export_excel_dialog("period", now);
+                                    ui.close_menu();
+                                }
                                 if ui
                                     .add_enabled(
                                         !self.checking_update,
@@ -550,6 +506,25 @@ impl GvcnApp {
                                 }
                             },
                         );
+
+                        if ui
+                            .add(theme::primary_button("Xuất Báo cáo Tháng"))
+                            .clicked()
+                        {
+                            self.export_excel_dialog("bm00_07", now);
+                        }
+
+                        let sync_lbl = if self.syncing {
+                            "Đang đồng bộ..."
+                        } else {
+                            "Đồng bộ QLGG"
+                        };
+                        if ui
+                            .add_enabled(!self.syncing, theme::secondary_button(sync_lbl))
+                            .clicked()
+                        {
+                            self.trigger_sync(ctx);
+                        }
                     });
                 });
             });
@@ -558,29 +533,50 @@ impl GvcnApp {
     fn render_sidebar(&mut self, ctx: &Context) {
         egui::SidePanel::left("nav_rail")
             .resizable(false)
-            .exact_width(185.0)
+            .exact_width(212.0)
             .frame(
                 egui::Frame::none()
                     .fill(BG_SIDEBAR)
                     .stroke(Stroke::new(1.0_f32, BORDER))
-                    .inner_margin(Margin::symmetric(10.0, 12.0)),
+                    .inner_margin(Margin::symmetric(12.0, 14.0)),
             )
             .show(ctx, |ui| {
+                // Logo nhận diện gọn ở đầu Sidebar
+                ui.horizontal(|ui| {
+                    theme::avatar_circle(ui, "HT", 32.0, BRAND, Color32::WHITE);
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        ui.label(
+                            RichText::new("HACTECH GVCN")
+                                .size(14.0)
+                                .strong()
+                                .color(BRAND),
+                        );
+                        ui.label(
+                            RichText::new(format!("Phiên bản {}", updater::CURRENT_VERSION))
+                                .size(11.0)
+                                .color(TEXT_MUTED),
+                        );
+                    });
+                });
+
+                ui.add_space(12.0);
+                ui.separator();
+                ui.add_space(10.0);
+
                 ui.label(
-                    RichText::new("GÓC NHÌN GVCN")
-                        .size(11.0)
+                    RichText::new("QUẢN LÝ CHỦ NHIỆM")
+                        .size(10.5)
                         .strong()
                         .color(TEXT_MUTED),
                 );
                 ui.add_space(6.0);
 
                 let nav_items = [
-                    (Screen::Overview, "Tổng quan & Việc hôm nay"),
-                    (Screen::Subjects, "Tình hình từng Môn học"),
-                    (Screen::Matrix, "Sổ Chuyên cần & Điểm"),
-                    (Screen::Temporal, "Theo dõi Ngày–Tuần–Tháng"),
-                    (Screen::StudentsTuition, "Danh sách SV & Học phí"),
-                    (Screen::Notebook, "Sổ tay Cuối tháng"),
+                    (Screen::Overview, "Tổng quan cả lớp"),
+                    (Screen::Student360, "Hồ sơ từng Sinh viên"),
+                    (Screen::MatrixTimeline, "Ma trận & Lịch điểm danh"),
+                    (Screen::TuitionNotebook, "Học phí & Báo cáo tháng"),
                 ];
 
                 for (scr, label) in nav_items {
@@ -589,17 +585,17 @@ impl GvcnApp {
                     let fg = if selected { Color32::WHITE } else { TEXT_MAIN };
                     let btn = egui::Button::new(RichText::new(label).color(fg).strong().size(13.0))
                         .fill(fill)
-                        .min_size(Vec2::new(165.0, 34.0))
+                        .min_size(Vec2::new(188.0, 36.0))
                         .rounding(Rounding::same(6.0));
                     if ui.add(btn).clicked() {
                         self.screen = scr;
                     }
-                    ui.add_space(2.0);
+                    ui.add_space(3.0);
                 }
 
-                ui.add_space(14.0);
+                ui.add_space(16.0);
                 ui.separator();
-                ui.add_space(8.0);
+                ui.add_space(10.0);
 
                 let acc_btn = egui::Button::new(
                     RichText::new(if self.acc_username.is_empty() {
@@ -607,13 +603,13 @@ impl GvcnApp {
                     } else {
                         "Tài khoản / Đăng nhập"
                     })
-                    .color(TEXT_MAIN)
+                    .color(BRAND)
                     .strong()
-                    .size(13.0),
+                    .size(12.5),
                 )
                 .fill(BRAND_SOFT)
                 .stroke(Stroke::new(1.0_f32, BRAND))
-                .min_size(Vec2::new(165.0, 34.0));
+                .min_size(Vec2::new(188.0, 32.0));
                 if ui.add(acc_btn).clicked() {
                     self.show_login_modal = true;
                 }
@@ -629,7 +625,7 @@ impl GvcnApp {
                         !self.checking_update,
                         egui::Button::new(RichText::new(upd_lbl).size(12.0).color(INFO))
                             .fill(Color32::TRANSPARENT)
-                            .min_size(Vec2::new(165.0, 28.0)),
+                            .min_size(Vec2::new(188.0, 28.0)),
                     )
                     .clicked()
                 {
@@ -644,7 +640,7 @@ impl GvcnApp {
                                 .color(TEXT_MAIN),
                         )
                         .fill(Color32::TRANSPARENT)
-                        .min_size(Vec2::new(165.0, 28.0)),
+                        .min_size(Vec2::new(188.0, 28.0)),
                     )
                     .clicked()
                 {
@@ -790,7 +786,7 @@ impl GvcnApp {
                     self.acc_password.clear();
                     self.acc_auth_token.clear();
                     self.selected_class_id = None;
-                    self.inspector_open = false;
+                    self.inspector_detail = None;
                     self.is_logged_in = false;
                     self.show_login_modal = false;
                     self.login_error_msg.clear();
@@ -804,7 +800,6 @@ impl GvcnApp {
         });
 
         if submit_now && !self.syncing {
-            // Nếu người dùng gõ mật khẩu mới thì bỏ token cũ để đăng nhập mới lấy cookie mới
             if !self.acc_password.is_empty() {
                 self.acc_auth_token.clear();
             }
@@ -813,12 +808,10 @@ impl GvcnApp {
     }
 
     fn render_fullscreen_login(&mut self, ctx: &Context) {
-        // Nền phẳng toàn cửa sổ
         egui::CentralPanel::default()
             .frame(egui::Frame::none().fill(BG_APP))
             .show(ctx, |_ui| {});
 
-        // Thẻ Đăng nhập căn chính giữa cửa sổ bằng Area (mặc định Vertical, không bao giờ bị đẩy ngang)
         let card_w = 500.0_f32;
         egui::Area::new(egui::Id::new("fullscreen_login_card"))
             .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
@@ -837,7 +830,6 @@ impl GvcnApp {
                     .show(ui, |ui| {
                         ui.set_width(card_w);
                         ui.vertical(|ui| {
-                            // Header banner đỏ đô HACTECH
                             egui::Frame::none()
                                 .fill(BRAND)
                                 .rounding(Rounding {
@@ -876,7 +868,6 @@ impl GvcnApp {
                                     });
                                 });
 
-                            // Vùng Form đăng nhập nằm ngay dưới Banner
                             egui::Frame::none()
                                 .inner_margin(Margin::same(20.0))
                                 .show(ui, |ui| {
@@ -924,7 +915,6 @@ impl eframe::App for GvcnApp {
     fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         let now = ctx.input(|i| i.time);
 
-        // Nhận kết quả đồng bộ QLGG nền
         if let Some(rx) = &self.sync_rx {
             if let Ok(res) = rx.try_recv() {
                 self.syncing = false;
@@ -956,14 +946,12 @@ impl eframe::App for GvcnApp {
             }
         }
 
-        // Hết hạn toast
         if let Some((_, _, exp)) = &self.toast_msg {
             if now > *exp {
                 self.toast_msg = None;
             }
         }
 
-        // Nhận kết quả kiểm tra cập nhật nền
         if let Some(rx) = &self.update_check_rx {
             if let Ok(res) = rx.try_recv() {
                 self.checking_update = false;
@@ -974,7 +962,6 @@ impl eframe::App for GvcnApp {
             }
         }
 
-        // Nhận kết quả tải & áp dụng bản cập nhật
         if let Some(rx) = &self.update_apply_rx {
             if let Ok(res) = rx.try_recv() {
                 self.applying_update = false;
@@ -993,12 +980,10 @@ impl eframe::App for GvcnApp {
             }
         }
 
-        // Phím tắt F1 mở nhanh cửa sổ Hướng dẫn sử dụng (Help)
         if ctx.input(|i| i.key_pressed(egui::Key::F1)) {
             self.show_help_modal = !self.show_help_modal;
         }
 
-        // Nếu chưa đăng nhập → Hiện Trang Đăng nhập QLGG đầu tiên (căn giữa toàn cửa sổ)
         if !self.is_logged_in {
             self.render_fullscreen_login(ctx);
             help::render_help_window(ctx, &mut self.show_help_modal, &mut self.help_topic);
@@ -1010,47 +995,7 @@ impl eframe::App for GvcnApp {
         self.render_login_modal(ctx);
         help::render_help_window(ctx, &mut self.show_help_modal, &mut self.help_topic);
 
-        // Right Inspector 360° Panel
         let mut actions: Vec<UiAction> = Vec::new();
-        if self.inspector_open {
-            egui::SidePanel::right("inspector_360")
-                .resizable(true)
-                .default_width(370.0)
-                .min_width(310.0)
-                .max_width(540.0)
-                .frame(
-                    egui::Frame::none()
-                        .fill(BG_CARD)
-                        .stroke(Stroke::new(1.0_f32, BORDER))
-                        .inner_margin(Margin::same(12.0)),
-                )
-                .show(ctx, |ui| {
-                    let mut close_req = false;
-                    if let Some(detail) = &self.inspector_detail {
-                        let cid = self.selected_class_id.unwrap_or(0);
-                        let sel_cls = self
-                            .data
-                            .as_ref()
-                            .and_then(|d| d.dashboard.selected_class.as_ref());
-                        inspector::render_inspector(
-                            ui,
-                            &self.db,
-                            cid,
-                            sel_cls,
-                            &self.selected_month,
-                            detail,
-                            &self.inspector_focus_subject,
-                            &mut self.inspector_tab,
-                            &mut self.inspector_edit,
-                            &mut close_req,
-                            &mut actions,
-                        );
-                    }
-                    if close_req {
-                        self.inspector_open = false;
-                    }
-                });
-        }
 
         // Main Workspace
         egui::CentralPanel::default()
@@ -1128,48 +1073,55 @@ impl eframe::App for GvcnApp {
                     return;
                 }
 
-                ScrollArea::vertical()
-                    .id_salt("main_center_scroll")
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| match self.screen {
-                        Screen::Overview => overview::render_overview(ui, &data_clone, &mut actions),
-                        Screen::Subjects => subjects::render_subjects(
-                            ui,
-                            &data_clone,
-                            &mut self.selected_subject_idx,
-                            &mut actions,
-                        ),
-                        Screen::Matrix => matrix::render_matrix(
-                            ui,
-                            &data_clone,
-                            &mut self.search_text,
-                            &mut self.matrix_mode,
-                            &mut self.matrix_only_risk,
-                            &mut actions,
-                        ),
-                        Screen::Temporal => temporal::render_temporal(
-                            ui,
-                            &data_clone,
-                            &mut self.temporal_subtab,
-                            &mut self.selected_day_iso,
-                            &mut actions,
-                        ),
-                        Screen::StudentsTuition => students_tuition::render_students_tuition(
-                            ui,
-                            &data_clone,
-                            &mut self.search_text,
-                            &mut self.alert_filter,
-                            &mut actions,
-                        ),
-                        Screen::Notebook => notebook::render_notebook(
+                match self.screen {
+                    Screen::Student360 => {
+                        student_360::render_student_360(
                             ui,
                             &self.db,
                             &data_clone,
-                            &mut self.notebook_subtab,
-                            &mut self.nb_form,
+                            self.inspector_detail.as_ref(),
+                            &self.inspector_focus_subject,
+                            &mut self.student360_state,
                             &mut actions,
-                        ),
-                    });
+                        );
+                    }
+                    other => {
+                        ScrollArea::vertical()
+                            .id_salt("main_center_scroll")
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| match other {
+                                Screen::Overview => overview::render_overview(
+                                    ui,
+                                    &data_clone,
+                                    &mut self.overview_search,
+                                    &mut self.overview_filter,
+                                    &mut actions,
+                                ),
+                                Screen::MatrixTimeline => matrix::render_matrix_timeline(
+                                    ui,
+                                    &data_clone,
+                                    &mut self.matrix_subtab,
+                                    &mut self.temporal_subtab,
+                                    &mut self.matrix_search,
+                                    &mut self.matrix_mode,
+                                    &mut self.matrix_only_risk,
+                                    &mut self.selected_day_iso,
+                                    &mut actions,
+                                ),
+                                Screen::TuitionNotebook => notebook::render_notebook(
+                                    ui,
+                                    &self.db,
+                                    &data_clone,
+                                    &mut self.notebook_subtab,
+                                    &mut self.tuition_search,
+                                    &mut self.alert_filter,
+                                    &mut self.nb_form,
+                                    &mut actions,
+                                ),
+                                Screen::Student360 => {}
+                            });
+                    }
+                }
             });
 
         // Xử lý các action phát sinh từ UI
@@ -1179,6 +1131,19 @@ impl eframe::App for GvcnApp {
             match act {
                 UiAction::OpenInspector(sid, subj) => {
                     reopen_sid = Some((sid, subj));
+                }
+                UiAction::Navigate(scr) => {
+                    self.screen = scr;
+                }
+                UiAction::FilterStudents(flt) => {
+                    self.student360_state.filter = flt;
+                    self.screen = Screen::Student360;
+                }
+                UiAction::ExportMonthly => {
+                    self.export_excel_dialog("bm00_07", now);
+                }
+                UiAction::ExportPeriod => {
+                    self.export_excel_dialog("period", now);
                 }
                 UiAction::CopyText(txt) => {
                     ctx.copy_text(txt);
@@ -1206,11 +1171,15 @@ impl eframe::App for GvcnApp {
             if let Some(d) = &self.inspector_detail {
                 let sid = d.profile.id;
                 let fsub = self.inspector_focus_subject.clone();
-                self.open_inspector(sid, fsub);
+                if let Ok(detail) = build_student_detail_payload(&self.db, sid) {
+                    self.student360_state.edit.load_from(&detail.profile);
+                    self.inspector_detail = Some(detail);
+                    self.inspector_focus_subject = fsub;
+                }
             }
         }
         if let Some((sid, subj)) = reopen_sid {
-            self.open_inspector(sid, subj);
+            self.open_student_360(sid, subj);
         }
     }
 }
@@ -1237,21 +1206,22 @@ mod tests {
             selected_class_id: None,
             date_mode: "month".to_string(),
             selected_month: "2026-12".to_string(),
-            search_text: String::new(),
+            overview_search: String::new(),
+            overview_filter: "attention".to_string(),
+            tuition_search: String::new(),
             alert_filter: "all".to_string(),
             data: None,
-            selected_subject_idx: 0,
-            matrix_mode: MatrixCellMode::AttendanceOnly,
+            matrix_subtab: 0,
+            matrix_search: String::new(),
+            matrix_mode: MatrixCellMode::Both,
             matrix_only_risk: false,
             temporal_subtab: 0,
             selected_day_iso: None,
             notebook_subtab: 0,
             nb_form: notebook::NotebookForms::default(),
-            inspector_open: false,
+            student360_state: student_360::Student360State::default(),
             inspector_detail: None,
             inspector_focus_subject: None,
-            inspector_tab: 0,
-            inspector_edit: inspector::InspectorEditState::default(),
             is_logged_in: false,
             show_login_modal: false,
             show_password_plain: false,

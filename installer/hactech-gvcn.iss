@@ -1,11 +1,11 @@
 [Setup]
 AppName=HACTECH GVCN Desktop
-AppVersion=2.2.2
+AppVersion=3.0.0
 AppPublisher=HACTECH Khoa CNTT
 DefaultDirName={autopf}\HactechGVCN
 DefaultGroupName=HACTECH GVCN Desktop
 OutputDir=..\dist
-OutputBaseFilename=HactechGVCN-Setup-2.2.2
+OutputBaseFilename=HactechGVCN-Setup-3.0.0
 Compression=lzma
 SolidCompression=yes
 ArchitecturesInstallIn64BitMode=x64compatible

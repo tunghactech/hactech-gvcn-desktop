@@ -1,0 +1,989 @@
+<!DOCTYPE html>
+
+<html class="light" lang="vi"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>HACTECH GVCN - Toàn cảnh Lớp học: Ma trận Sinh viên × Môn học &amp; Theo dõi Thời gian</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@500;600;700&amp;family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "secondary": "#8a4c56",
+            "secondary-fixed": "#ffd9dd",
+            "surface-container-low": "#f2f4f7",
+            "secondary-fixed-dim": "#ffb2bd",
+            "on-primary-container": "#ff98a8",
+            "on-error-container": "#93000a",
+            "on-primary-fixed-variant": "#8a1438",
+            "background": "#f7f9fc",
+            "outline": "#8a7174",
+            "primary-container": "#8b1538",
+            "tertiary-fixed": "#abf2c6",
+            "surface": "#f7f9fc",
+            "surface-bright": "#f7f9fc",
+            "outline-variant": "#debfc2",
+            "on-tertiary-container": "#7fc49b",
+            "on-tertiary-fixed": "#002111",
+            "surface-variant": "#e0e3e6",
+            "inverse-surface": "#2d3133",
+            "on-tertiary": "#ffffff",
+            "tertiary": "#003921",
+            "tertiary-container": "#005232",
+            "secondary-container": "#feaeb9",
+            "surface-container-lowest": "#ffffff",
+            "on-error": "#ffffff",
+            "tertiary-fixed-dim": "#90d5ab",
+            "on-secondary-fixed": "#380a15",
+            "surface-container": "#eceef1",
+            "surface-container-high": "#e6e8eb",
+            "primary-fixed": "#ffd9dd",
+            "on-secondary": "#ffffff",
+            "inverse-on-surface": "#eff1f4",
+            "on-secondary-container": "#7a3e49",
+            "primary": "#670024",
+            "error-container": "#ffdad6",
+            "primary-fixed-dim": "#ffb2bd",
+            "on-primary-fixed": "#400013",
+            "surface-dim": "#d8dadd",
+            "on-surface": "#191c1e",
+            "error": "#ba1a1a",
+            "on-primary": "#ffffff",
+            "on-secondary-fixed-variant": "#6e353f",
+            "surface-tint": "#ab2f4e",
+            "inverse-primary": "#ffb2bd",
+            "on-surface-variant": "#574144",
+            "on-background": "#191c1e",
+            "surface-container-highest": "#e0e3e6",
+            "on-tertiary-fixed-variant": "#005232"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "space-lg": "1.5rem",
+            "space-md": "1rem",
+            "gutter": "1.25rem",
+            "space-xl": "2rem",
+            "margin": "1.5rem",
+            "space-sm": "0.5rem",
+            "space-xs": "0.25rem"
+          },
+          "fontFamily": {
+            "headline-lg": ["Be Vietnam Pro"],
+            "label-sm": ["Inter"],
+            "title-md": ["Be Vietnam Pro"],
+            "body-sm": ["Inter"],
+            "headline-lg-mobile": ["Be Vietnam Pro"],
+            "body-lg": ["Inter"],
+            "label-md": ["Inter"],
+            "headline-sm": ["Be Vietnam Pro"],
+            "metric-lg": ["Inter"],
+            "headline-md": ["Be Vietnam Pro"],
+            "label-lg": ["Inter"],
+            "body-md": ["Inter"]
+          },
+          "fontSize": {
+            "headline-lg": ["28px", { "lineHeight": "36px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "label-sm": ["11px", { "lineHeight": "14px", "letterSpacing": "0.02em", "fontWeight": "600" }],
+            "title-md": ["16px", { "lineHeight": "22px", "fontWeight": "600" }],
+            "body-sm": ["13px", { "lineHeight": "18px", "fontWeight": "400" }],
+            "headline-lg-mobile": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.015em", "fontWeight": "700" }],
+            "body-lg": ["15px", { "lineHeight": "22px", "fontWeight": "400" }],
+            "label-md": ["12px", { "lineHeight": "16px", "letterSpacing": "0.01em", "fontWeight": "500" }],
+            "headline-sm": ["18px", { "lineHeight": "24px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "metric-lg": ["28px", { "lineHeight": "34px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "headline-md": ["22px", { "lineHeight": "28px", "letterSpacing": "-0.015em", "fontWeight": "600" }],
+            "label-lg": ["14px", { "lineHeight": "20px", "fontWeight": "500" }],
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      vertical-align: middle;
+    }
+    /* Custom subtle scrollbar for matrix */
+    .matrix-scroll::-webkit-scrollbar { height: 8px; width: 8px; }
+    .matrix-scroll::-webkit-scrollbar-track { background: #f2f4f7; border-radius: 4px; }
+    .matrix-scroll::-webkit-scrollbar-thumb { background: #d8dadd; border-radius: 4px; }
+    .matrix-scroll::-webkit-scrollbar-thumb:hover { background: #8a7174; }
+  </style>
+</head>
+<body class="bg-background text-on-background font-body-md text-body-md antialiased selection:bg-primary-fixed selection:text-on-primary-fixed">
+<!-- Left Navigation Sidebar (220px) -->
+<aside class="fixed left-0 top-0 z-50 flex flex-col justify-between h-screen w-[220px] p-4 bg-surface-container-lowest dark:bg-inverse-surface border-r border-outline-variant dark:border-outline shadow-sm dark:shadow-none">
+<div>
+<!-- Brand Header -->
+<div class="flex items-center gap-2.5 px-2 pb-5 mb-4 border-b border-outline-variant/60">
+<div class="w-9 h-9 rounded-lg bg-primary-container flex items-center justify-center text-on-primary shrink-0 shadow-sm">
+<span class="material-symbols-outlined text-[20px]">school</span>
+</div>
+<div class="min-w-0">
+<div class="text-headline-sm font-headline-sm font-bold text-primary-container dark:text-inverse-primary leading-tight truncate">HACTECH GVCN</div>
+<div class="text-label-sm font-label-sm text-on-surface-variant truncate">Cổng Giáo viên Chủ nhiệm</div>
+</div>
+</div>
+<!-- Primary Navigation -->
+<nav aria-label="Điều hướng chính" class="space-y-1.5">
+<a class="flex items-center gap-3 px-3 py-2.5 text-label-lg font-label-lg text-on-surface-variant dark:text-surface-variant rounded-lg hover:bg-surface-container-low dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-inverse-on-surface transition-all duration-200 active:scale-[0.98]" href="#">
+<span class="material-symbols-outlined text-[20px]" data-icon="dashboard">dashboard</span>
+<span class="truncate">Tổng quan cả lớp</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2.5 text-label-lg font-label-lg text-on-surface-variant dark:text-surface-variant rounded-lg hover:bg-surface-container-low dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-inverse-on-surface transition-all duration-200 active:scale-[0.98]" href="#">
+<span class="material-symbols-outlined text-[20px]" data-icon="person_search">person_search</span>
+<span class="truncate">Hồ sơ từng Sinh viên</span>
+</a>
+<a aria-current="page" class="flex items-center gap-3 px-3 py-2.5 text-label-lg font-label-lg bg-primary-container dark:bg-primary text-on-primary dark:text-on-primary rounded-lg font-medium transition-all duration-200 active:scale-[0.98] shadow-sm" href="#">
+<span class="material-symbols-outlined text-[20px]" data-icon="calendar_month" style="font-variation-settings: 'FILL' 1;">calendar_month</span>
+<span class="truncate">Ma trận &amp; Lịch điểm danh</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2.5 text-label-lg font-label-lg text-on-surface-variant dark:text-surface-variant rounded-lg hover:bg-surface-container-low dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-inverse-on-surface transition-all duration-200 active:scale-[0.98]" href="#">
+<span class="material-symbols-outlined text-[20px]" data-icon="receipt_long">receipt_long</span>
+<span class="truncate">Học phí &amp; Báo cáo tháng</span>
+</a>
+</nav>
+</div>
+<!-- Bottom Utility Items -->
+<div class="pt-4 border-t border-outline-variant/60 space-y-1">
+<a class="flex items-center gap-3 px-3 py-2 text-label-md font-label-md text-on-surface-variant dark:text-surface-variant rounded-lg hover:bg-surface-container-low hover:text-on-surface transition-all duration-200" href="#">
+<span class="material-symbols-outlined text-[18px]" data-icon="account_circle">account_circle</span>
+<span class="truncate">Tài khoản QLGG</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2 text-label-md font-label-md text-on-surface-variant dark:text-surface-variant rounded-lg hover:bg-surface-container-low hover:text-on-surface transition-all duration-200" href="#">
+<span class="material-symbols-outlined text-[18px]" data-icon="system_update">system_update</span>
+<span class="truncate">Kiểm tra cập nhật</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2 text-label-md font-label-md text-on-surface-variant dark:text-surface-variant rounded-lg hover:bg-surface-container-low hover:text-on-surface transition-all duration-200" href="#">
+<span class="material-symbols-outlined text-[18px]" data-icon="help">help</span>
+<span class="truncate">Hướng dẫn (Help)</span>
+</a>
+</div>
+</aside>
+<!-- Main Content Wrapper -->
+<div class="pl-[220px] min-h-screen flex flex-col">
+<!-- Top Utility Bar (56px) -->
+<header class="sticky top-0 z-40 flex items-center justify-between h-[56px] px-6 w-full bg-surface-container-lowest dark:bg-inverse-surface border-b border-outline-variant dark:border-outline shadow-sm dark:shadow-none">
+<!-- Left: Class Switcher & Period Segmented Selector -->
+<div class="flex items-center gap-4">
+<button class="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-outline-variant bg-surface-container-lowest hover:bg-surface-container-low text-title-md font-title-md text-on-surface transition-all duration-200" type="button">
+<span class="w-2 h-2 rounded-full bg-primary-container"></span>
+<span>Lớp QTM 1 - K18 (35 SV)</span>
+<span class="material-symbols-outlined text-[18px] text-on-surface-variant">expand_more</span>
+</button>
+<div class="h-5 w-px bg-outline-variant/70"></div>
+<!-- Period Segmented Selector -->
+<div aria-label="Chọn khoảng thời gian" class="inline-flex items-center p-0.5 rounded-lg bg-surface-container-low border border-outline-variant/60" role="group">
+<button class="px-3 py-1 rounded-md text-label-md font-label-md text-on-surface-variant hover:text-on-surface transition-all" type="button">Hôm nay</button>
+<button class="px-3 py-1 rounded-md text-label-md font-label-md text-on-surface-variant hover:text-on-surface transition-all" type="button">Tuần</button>
+<button class="px-3 py-1 rounded-md text-label-md font-label-md bg-surface-container-lowest text-primary-container font-semibold shadow-sm transition-all" type="button">Tháng 12/2026</button>
+<button class="px-3 py-1 rounded-md text-label-md font-label-md text-on-surface-variant hover:text-on-surface transition-all" type="button">Cả kỳ</button>
+</div>
+</div>
+<!-- Right: Actions -->
+<div class="flex items-center gap-2.5">
+<button class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-outline-variant bg-surface-container-lowest hover:bg-surface-container-low text-label-lg font-label-lg text-on-surface transition-all duration-200 active:scale-[0.98]" type="button">
+<span class="material-symbols-outlined text-[18px] text-on-surface-variant">sync</span>
+<span>Đồng bộ QLGG</span>
+</button>
+<button class="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-primary-container hover:bg-primary text-on-primary text-label-lg font-label-lg shadow-sm transition-all duration-200 active:scale-[0.98]" type="button">
+<span class="material-symbols-outlined text-[18px]">download</span>
+<span>Xuất Báo cáo Tháng</span>
+</button>
+<button class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-label-lg font-label-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-all" type="button">
+<span class="material-symbols-outlined text-[18px]" data-icon="help">help</span>
+<span>Help ▾</span>
+</button>
+</div>
+</header>
+<!-- Main Workspace -->
+<main class="flex-1 p-6 max-w-[1440px] w-full mx-auto space-y-5">
+<!-- Top Sub-View Tabs -->
+<div class="flex items-center justify-between border-b border-outline-variant">
+<div class="flex items-center gap-6" role="tablist">
+<button aria-selected="true" class="pb-3 border-b-2 border-primary-container text-title-md font-title-md text-primary-container flex items-center gap-2" role="tab" type="button">
+<span class="material-symbols-outlined text-[19px]">grid_on</span>
+<span>Ma trận Chuyên cần &amp; Điểm cả lớp (35 SV × 6 Môn)</span>
+</button>
+<button aria-selected="false" class="pb-3 border-b-2 border-transparent text-title-md font-title-md text-on-surface-variant hover:text-on-surface flex items-center gap-2 transition-colors" role="tab" type="button">
+<span class="material-symbols-outlined text-[19px]">event_busy</span>
+<span>Lịch điểm danh Ngày – Tuần – Tháng &amp; Nghỉ liên tiếp</span>
+</button>
+</div>
+<div class="pb-2 text-label-md font-label-md text-on-surface-variant flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[16px] text-primary-container">info</span>
+<span>Cập nhật lần cuối: Hôm nay, 08:45</span>
+</div>
+</div>
+<!-- 1. Top Card: Ma trận Chuyên cần & Điểm số toàn lớp -->
+<section class="bg-surface-container-lowest rounded-xl border border-outline-variant shadow-sm overflow-hidden">
+<!-- Card Header & Toolbar -->
+<div class="p-4 border-b border-outline-variant/80 space-y-3">
+<div class="flex flex-wrap items-center justify-between gap-3">
+<div class="flex items-center gap-2.5">
+<h1 class="text-headline-sm font-headline-sm text-on-surface">Ma trận Chuyên cần &amp; Điểm số toàn lớp</h1>
+<span class="px-2.5 py-0.5 rounded-full bg-surface-container-low text-label-sm font-label-sm text-on-surface-variant border border-outline-variant/60">Học kỳ I • 2026–2027</span>
+</div>
+<div class="text-body-sm font-body-sm text-on-surface-variant flex items-center gap-1.5 bg-surface-container-low px-3 py-1 rounded-full">
+<span class="material-symbols-outlined text-[16px] text-primary-container">touch_app</span>
+<span>Nhấp vào bất kỳ ô nào để mở Hồ sơ 360° đúng môn đó</span>
+</div>
+</div>
+<!-- Toolbar Row -->
+<div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+<div class="flex flex-wrap items-center gap-3">
+<!-- Search Input -->
+<div class="relative w-[240px]">
+<span class="material-symbols-outlined text-[18px] text-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2">search</span>
+<input class="w-full h-[38px] pl-9 pr-3 rounded-lg border border-outline-variant bg-surface-container-lowest text-body-sm font-body-sm text-on-surface placeholder:text-on-surface-variant/70 focus:outline-none focus:border-primary-container focus:ring-2 focus:ring-primary-container/20 transition-all" id="studentSearch" placeholder="Tìm SV hoặc Mã SV..." type="text"/>
+</div>
+<!-- Segmented Mode Toggle -->
+<div class="inline-flex items-center p-0.5 rounded-lg bg-surface-container-low border border-outline-variant/70" id="modeToggle" role="group">
+<button class="mode-btn px-3 py-1.5 rounded-md text-label-md font-label-md text-on-surface-variant hover:text-on-surface transition-all" data-mode="attendance" type="button">Chuyên cần</button>
+<button class="mode-btn px-3 py-1.5 rounded-md text-label-md font-label-md text-on-surface-variant hover:text-on-surface transition-all" data-mode="score" type="button">Điểm số</button>
+<button class="mode-btn px-3 py-1.5 rounded-md text-label-md font-label-md bg-primary-container text-on-primary font-semibold shadow-sm transition-all" data-mode="both" type="button">Kết hợp cả 2</button>
+</div>
+<!-- Toggle Switch: Chỉ hiện SV cần chú ý (8) -->
+<label class="inline-flex items-center gap-2.5 cursor-pointer select-none px-3 py-1.5 rounded-lg border border-outline-variant/70 bg-surface-container-lowest hover:bg-surface-container-low transition-colors">
+<input class="sr-only peer" id="attentionToggle" type="checkbox"/>
+<div class="w-9 h-5 bg-surface-dim rounded-full peer peer-checked:bg-primary-container relative transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-surface-container-lowest after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-4 shadow-inner"></div>
+<span class="text-label-md font-label-md text-on-surface">Chỉ hiện SV cần chú ý (8)</span>
+</label>
+</div>
+<!-- Color Legend Dots -->
+<div class="flex flex-wrap items-center gap-3.5 text-label-md font-label-md text-on-surface-variant">
+<span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-tertiary-container"></span>Đi đủ (Xanh lá)</span>
+<span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-outline"></span>Nghỉ ít (Xám)</span>
+<span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-secondary"></span>Sắp cấm 15–19% (Vàng)</span>
+<span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-error"></span>Cấm thi ≥20% (Đỏ)</span>
+<span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full border-2 border-error bg-error-container"></span>Điểm &lt;5.0 (Viền đỏ)</span>
+</div>
+</div>
+</div>
+<!-- Matrix Grid -->
+<div class="matrix-scroll overflow-x-auto">
+<table class="w-full border-collapse text-left">
+<thead>
+<tr class="bg-surface-container-low border-b border-outline-variant text-label-sm font-label-sm text-on-surface-variant uppercase">
+<th class="sticky left-0 z-20 bg-surface-container-low px-4 py-3 min-w-[230px] border-r border-outline-variant shadow-[2px_0_4px_-2px_rgba(0,0,0,0.06)]">Sinh viên</th>
+<th class="px-3 py-3 text-center min-w-[132px]">Mạng MT (20b)</th>
+<th class="px-3 py-3 text-center min-w-[132px]">Python CB (18b)</th>
+<th class="px-3 py-3 text-center min-w-[132px]">Cấu trúc MT (24b)</th>
+<th class="px-3 py-3 text-center min-w-[132px]">Tin học (20b)</th>
+<th class="px-3 py-3 text-center min-w-[132px]">Tiếng Anh 1 (16b)</th>
+<th class="px-3 py-3 text-center min-w-[132px]">GD Chính trị (14b)</th>
+<th class="px-4 py-3 text-center min-w-[140px] bg-surface-container border-l border-outline-variant">Tổng hợp lớp<br/><span class="font-normal lowercase text-on-surface-variant">(CC% | ĐTB)</span></th>
+</tr>
+</thead>
+<tbody class="divide-y divide-outline-variant/70 text-body-sm font-body-sm" id="matrixBody">
+<!-- Row 1: Nguyễn Văn Hùng (High Risk - Cấm thi) -->
+<tr class="student-row hover:bg-surface-container-low/60 transition-colors" data-attention="true" data-code="SV240101" data-name="Nguyễn Văn Hùng">
+<td class="sticky left-0 z-10 bg-surface-container-lowest px-4 py-2.5 border-r border-outline-variant shadow-[2px_0_4px_-2px_rgba(0,0,0,0.06)]">
+<div class="flex items-center gap-2.5">
+<span class="w-1 h-9 rounded-full bg-error shrink-0"></span>
+<div class="min-w-0">
+<div class="font-semibold text-on-surface truncate">Nguyễn Văn Hùng</div>
+<div class="flex items-center gap-1.5 text-label-sm font-label-sm text-on-surface-variant tabular-nums">
+<span>SV240101</span>
+<span class="px-1.5 py-0.2 rounded bg-error-container text-on-error-container">Cảnh báo</span>
+</div>
+</div>
+</div>
+</td>
+<td class="p-2 text-center bg-error-container/35 cursor-pointer hover:bg-error-container/60 transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-error-container text-on-error-container text-label-sm font-label-sm tabular-nums">Cấm thi 5/20</span>
+<span class="score-pill px-2 py-0.5 rounded border border-error bg-surface-container-lowest text-error text-label-sm font-label-sm tabular-nums">4.0</span>
+</div>
+</td>
+<td class="p-2 text-center bg-secondary-fixed/40 cursor-pointer hover:bg-secondary-fixed/70 transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed text-label-sm font-label-sm tabular-nums">Sắp cấm 3/18</span>
+<span class="score-pill px-2 py-0.5 rounded bg-surface-container-low text-on-surface text-label-sm font-label-sm tabular-nums">5.5</span>
+</div>
+</td>
+<td class="p-2 text-center bg-error-container/35 cursor-pointer hover:bg-error-container/60 transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-error-container text-on-error-container text-label-sm font-label-sm tabular-nums">Cấm thi 6/24</span>
+<span class="score-pill px-2 py-0.5 rounded border border-error bg-surface-container-lowest text-error text-label-sm font-label-sm tabular-nums">3.8</span>
+</div>
+</td>
+<td class="p-2 text-center cursor-pointer hover:bg-surface-container-low transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant text-label-sm font-label-sm tabular-nums">Nghỉ 2b</span>
+<span class="score-pill px-2 py-0.5 rounded bg-surface-container-low text-on-surface text-label-sm font-label-sm tabular-nums">6.2</span>
+</div>
+</td>
+<td class="p-2 text-center cursor-pointer hover:bg-surface-container-low transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant text-label-sm font-label-sm tabular-nums">Nghỉ 1b</span>
+<span class="score-pill px-2 py-0.5 rounded bg-surface-container-low text-on-surface text-label-sm font-label-sm tabular-nums">5.8</span>
+</div>
+</td>
+<td class="p-2 text-center cursor-pointer hover:bg-surface-container-low transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed text-label-sm font-label-sm">Đi đủ</span>
+<span class="score-pill px-2 py-0.5 rounded bg-surface-container-low text-on-surface text-label-sm font-label-sm tabular-nums">7.0</span>
+</div>
+</td>
+<td class="px-3 py-2.5 text-center bg-surface-container-low/50 border-l border-outline-variant tabular-nums">
+<div class="font-semibold text-error">74%</div>
+<div class="text-label-sm font-label-sm text-on-surface-variant">ĐTB: 5.4</div>
+</td>
+</tr>
+<!-- Row 2: Trần Duy Anh (Good) -->
+<tr class="student-row hover:bg-surface-container-low/60 transition-colors" data-attention="false" data-code="SV240102" data-name="Trần Duy Anh">
+<td class="sticky left-0 z-10 bg-surface-container-lowest px-4 py-2.5 border-r border-outline-variant shadow-[2px_0_4px_-2px_rgba(0,0,0,0.06)]">
+<div class="flex items-center gap-2.5">
+<span class="w-1 h-9 rounded-full bg-tertiary-container shrink-0"></span>
+<div class="min-w-0">
+<div class="font-semibold text-on-surface truncate">Trần Duy Anh</div>
+<div class="flex items-center gap-1.5 text-label-sm font-label-sm text-on-surface-variant tabular-nums">
+<span>SV240102</span>
+<span class="px-1.5 py-0.2 rounded bg-tertiary-fixed text-on-tertiary-fixed">Lớp trưởng</span>
+</div>
+</div>
+</div>
+</td>
+<td class="p-2 text-center cursor-pointer hover:bg-surface-container-low transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed text-label-sm font-label-sm">Đi đủ</span>
+<span class="score-pill px-2 py-0.5 rounded bg-surface-container-low text-on-surface text-label-sm font-label-sm tabular-nums">8.6</span>
+</div>
+</td>
+<td class="p-2 text-center cursor-pointer hover:bg-surface-container-low transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed text-label-sm font-label-sm">Đi đủ</span>
+<span class="score-pill px-2 py-0.5 rounded bg-surface-container-low text-on-surface text-label-sm font-label-sm tabular-nums">9.0</span>
+</div>
+</td>
+<td class="p-2 text-center cursor-pointer hover:bg-surface-container-low transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed text-label-sm font-label-sm">Đi đủ</span>
+<span class="score-pill px-2 py-0.5 rounded bg-surface-container-low text-on-surface text-label-sm font-label-sm tabular-nums">8.2</span>
+</div>
+</td>
+<td class="p-2 text-center cursor-pointer hover:bg-surface-container-low transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed text-label-sm font-label-sm">Đi đủ</span>
+<span class="score-pill px-2 py-0.5 rounded bg-surface-container-low text-on-surface text-label-sm font-label-sm tabular-nums">8.8</span>
+</div>
+</td>
+<td class="p-2 text-center cursor-pointer hover:bg-surface-container-low transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant text-label-sm font-label-sm tabular-nums">Nghỉ 1b</span>
+<span class="score-pill px-2 py-0.5 rounded bg-surface-container-low text-on-surface text-label-sm font-label-sm tabular-nums">8.0</span>
+</div>
+</td>
+<td class="p-2 text-center cursor-pointer hover:bg-surface-container-low transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed text-label-sm font-label-sm">Đi đủ</span>
+<span class="score-pill px-2 py-0.5 rounded bg-surface-container-low text-on-surface text-label-sm font-label-sm tabular-nums">8.5</span>
+</div>
+</td>
+<td class="px-3 py-2.5 text-center bg-surface-container-low/50 border-l border-outline-variant tabular-nums">
+<div class="font-semibold text-tertiary-container">99%</div>
+<div class="text-label-sm font-label-sm text-on-surface-variant">ĐTB: 8.5</div>
+</td>
+</tr>
+<!-- Row 3: Đỗ Hải Nam (Amber warning) -->
+<tr class="student-row hover:bg-surface-container-low/60 transition-colors" data-attention="true" data-code="SV240105" data-name="Đỗ Hải Nam">
+<td class="sticky left-0 z-10 bg-surface-container-lowest px-4 py-2.5 border-r border-outline-variant shadow-[2px_0_4px_-2px_rgba(0,0,0,0.06)]">
+<div class="flex items-center gap-2.5">
+<span class="w-1 h-9 rounded-full bg-secondary shrink-0"></span>
+<div class="min-w-0">
+<div class="font-semibold text-on-surface truncate">Đỗ Hải Nam</div>
+<div class="flex items-center gap-1.5 text-label-sm font-label-sm text-on-surface-variant tabular-nums">
+<span>SV240105</span>
+<span class="px-1.5 py-0.2 rounded bg-secondary-fixed text-on-secondary-fixed">Theo dõi</span>
+</div>
+</div>
+</div>
+</td>
+<td class="p-2 text-center cursor-pointer hover:bg-surface-container-low transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant text-label-sm font-label-sm tabular-nums">Nghỉ 2b</span>
+<span class="score-pill px-2 py-0.5 rounded bg-surface-container-low text-on-surface text-label-sm font-label-sm tabular-nums">6.5</span>
+</div>
+</td>
+<td class="p-2 text-center bg-secondary-fixed/40 cursor-pointer hover:bg-secondary-fixed/70 transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed text-label-sm font-label-sm tabular-nums">Sắp cấm 3/18</span>
+<span class="score-pill px-2 py-0.5 rounded border border-error bg-surface-container-lowest text-error text-label-sm font-label-sm tabular-nums">4.5</span>
+</div>
+</td>
+<td class="p-2 text-center bg-secondary-fixed/40 cursor-pointer hover:bg-secondary-fixed/70 transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed text-label-sm font-label-sm tabular-nums">Sắp cấm 4/24</span>
+<span class="score-pill px-2 py-0.5 rounded bg-surface-container-low text-on-surface text-label-sm font-label-sm tabular-nums">5.2</span>
+</div>
+</td>
+<td class="p-2 text-center cursor-pointer hover:bg-surface-container-low transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed text-label-sm font-label-sm">Đi đủ</span>
+<span class="score-pill px-2 py-0.5 rounded bg-surface-container-low text-on-surface text-label-sm font-label-sm tabular-nums">7.4</span>
+</div>
+</td>
+<td class="p-2 text-center cursor-pointer hover:bg-surface-container-low transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant text-label-sm font-label-sm tabular-nums">Nghỉ 1b</span>
+<span class="score-pill px-2 py-0.5 rounded bg-surface-container-low text-on-surface text-label-sm font-label-sm tabular-nums">6.0</span>
+</div>
+</td>
+<td class="p-2 text-center cursor-pointer hover:bg-surface-container-low transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed text-label-sm font-label-sm">Đi đủ</span>
+<span class="score-pill px-2 py-0.5 rounded bg-surface-container-low text-on-surface text-label-sm font-label-sm tabular-nums">6.8</span>
+</div>
+</td>
+<td class="px-3 py-2.5 text-center bg-surface-container-low/50 border-l border-outline-variant tabular-nums">
+<div class="font-semibold text-secondary">85%</div>
+<div class="text-label-sm font-label-sm text-on-surface-variant">ĐTB: 6.1</div>
+</td>
+</tr>
+<!-- Row 4: Trần Văn Tiến (Red) -->
+<tr class="student-row hover:bg-surface-container-low/60 transition-colors" data-attention="true" data-code="SV240108" data-name="Trần Văn Tiến">
+<td class="sticky left-0 z-10 bg-surface-container-lowest px-4 py-2.5 border-r border-outline-variant shadow-[2px_0_4px_-2px_rgba(0,0,0,0.06)]">
+<div class="flex items-center gap-2.5">
+<span class="w-1 h-9 rounded-full bg-error shrink-0"></span>
+<div class="min-w-0">
+<div class="font-semibold text-on-surface truncate">Trần Văn Tiến</div>
+<div class="flex items-center gap-1.5 text-label-sm font-label-sm text-on-surface-variant tabular-nums">
+<span>SV240108</span>
+<span class="px-1.5 py-0.2 rounded bg-error-container text-on-error-container">Cảnh báo</span>
+</div>
+</div>
+</div>
+</td>
+<td class="p-2 text-center cursor-pointer hover:bg-surface-container-low transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant text-label-sm font-label-sm tabular-nums">Nghỉ 2b</span>
+<span class="score-pill px-2 py-0.5 rounded bg-surface-container-low text-on-surface text-label-sm font-label-sm tabular-nums">5.8</span>
+</div>
+</td>
+<td class="p-2 text-center bg-error-container/35 cursor-pointer hover:bg-error-container/60 transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-error-container text-on-error-container text-label-sm font-label-sm tabular-nums">Cấm thi 4/18</span>
+<span class="score-pill px-2 py-0.5 rounded border border-error bg-surface-container-lowest text-error text-label-sm font-label-sm tabular-nums">4.2</span>
+</div>
+</td>
+<td class="p-2 text-center cursor-pointer hover:bg-surface-container-low transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant text-label-sm font-label-sm tabular-nums">Nghỉ 2b</span>
+<span class="score-pill px-2 py-0.5 rounded bg-surface-container-low text-on-surface text-label-sm font-label-sm tabular-nums">6.0</span>
+</div>
+</td>
+<td class="p-2 text-center cursor-pointer hover:bg-surface-container-low transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed text-label-sm font-label-sm">Đi đủ</span>
+<span class="score-pill px-2 py-0.5 rounded bg-surface-container-low text-on-surface text-label-sm font-label-sm tabular-nums">6.9</span>
+</div>
+</td>
+<td class="p-2 text-center bg-secondary-fixed/40 cursor-pointer hover:bg-secondary-fixed/70 transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed text-label-sm font-label-sm tabular-nums">Sắp cấm 3/16</span>
+<span class="score-pill px-2 py-0.5 rounded border border-error bg-surface-container-lowest text-error text-label-sm font-label-sm tabular-nums">4.8</span>
+</div>
+</td>
+<td class="p-2 text-center cursor-pointer hover:bg-surface-container-low transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed text-label-sm font-label-sm">Đi đủ</span>
+<span class="score-pill px-2 py-0.5 rounded bg-surface-container-low text-on-surface text-label-sm font-label-sm tabular-nums">7.2</span>
+</div>
+</td>
+<td class="px-3 py-2.5 text-center bg-surface-container-low/50 border-l border-outline-variant tabular-nums">
+<div class="font-semibold text-error">79%</div>
+<div class="text-label-sm font-label-sm text-on-surface-variant">ĐTB: 5.8</div>
+</td>
+</tr>
+<!-- Row 5: Nguyễn Thanh Bình -->
+<tr class="student-row hover:bg-surface-container-low/60 transition-colors" data-attention="false" data-code="SV240112" data-name="Nguyễn Thanh Bình">
+<td class="sticky left-0 z-10 bg-surface-container-lowest px-4 py-2.5 border-r border-outline-variant shadow-[2px_0_4px_-2px_rgba(0,0,0,0.06)]">
+<div class="flex items-center gap-2.5">
+<span class="w-1 h-9 rounded-full bg-tertiary-container shrink-0"></span>
+<div class="min-w-0">
+<div class="font-semibold text-on-surface truncate">Nguyễn Thanh Bình</div>
+<div class="flex items-center gap-1.5 text-label-sm font-label-sm text-on-surface-variant tabular-nums">
+<span>SV240112</span>
+<span class="px-1.5 py-0.2 rounded bg-surface-container text-on-surface-variant">Sinh viên</span>
+</div>
+</div>
+</div>
+</td>
+<td class="p-2 text-center cursor-pointer hover:bg-surface-container-low transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed text-label-sm font-label-sm">Đi đủ</span>
+<span class="score-pill px-2 py-0.5 rounded bg-surface-container-low text-on-surface text-label-sm font-label-sm tabular-nums">7.8</span>
+</div>
+</td>
+<td class="p-2 text-center cursor-pointer hover:bg-surface-container-low transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant text-label-sm font-label-sm tabular-nums">Nghỉ 1b</span>
+<span class="score-pill px-2 py-0.5 rounded bg-surface-container-low text-on-surface text-label-sm font-label-sm tabular-nums">7.5</span>
+</div>
+</td>
+<td class="p-2 text-center cursor-pointer hover:bg-surface-container-low transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed text-label-sm font-label-sm">Đi đủ</span>
+<span class="score-pill px-2 py-0.5 rounded bg-surface-container-low text-on-surface text-label-sm font-label-sm tabular-nums">8.1</span>
+</div>
+</td>
+<td class="p-2 text-center cursor-pointer hover:bg-surface-container-low transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed text-label-sm font-label-sm">Đi đủ</span>
+<span class="score-pill px-2 py-0.5 rounded bg-surface-container-low text-on-surface text-label-sm font-label-sm tabular-nums">8.4</span>
+</div>
+</td>
+<td class="p-2 text-center cursor-pointer hover:bg-surface-container-low transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed text-label-sm font-label-sm">Đi đủ</span>
+<span class="score-pill px-2 py-0.5 rounded bg-surface-container-low text-on-surface text-label-sm font-label-sm tabular-nums">7.6</span>
+</div>
+</td>
+<td class="p-2 text-center cursor-pointer hover:bg-surface-container-low transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed text-label-sm font-label-sm">Đi đủ</span>
+<span class="score-pill px-2 py-0.5 rounded bg-surface-container-low text-on-surface text-label-sm font-label-sm tabular-nums">8.0</span>
+</div>
+</td>
+<td class="px-3 py-2.5 text-center bg-surface-container-low/50 border-l border-outline-variant tabular-nums">
+<div class="font-semibold text-tertiary-container">98%</div>
+<div class="text-label-sm font-label-sm text-on-surface-variant">ĐTB: 7.9</div>
+</td>
+</tr>
+<!-- Row 6: Vũ Đức Minh -->
+<tr class="student-row hover:bg-surface-container-low/60 transition-colors" data-attention="true" data-code="SV240115" data-name="Vũ Đức Minh">
+<td class="sticky left-0 z-10 bg-surface-container-lowest px-4 py-2.5 border-r border-outline-variant shadow-[2px_0_4px_-2px_rgba(0,0,0,0.06)]">
+<div class="flex items-center gap-2.5">
+<span class="w-1 h-9 rounded-full bg-secondary shrink-0"></span>
+<div class="min-w-0">
+<div class="font-semibold text-on-surface truncate">Vũ Đức Minh</div>
+<div class="flex items-center gap-1.5 text-label-sm font-label-sm text-on-surface-variant tabular-nums">
+<span>SV240115</span>
+<span class="px-1.5 py-0.2 rounded bg-secondary-fixed text-on-secondary-fixed">Theo dõi</span>
+</div>
+</div>
+</div>
+</td>
+<td class="p-2 text-center bg-secondary-fixed/40 cursor-pointer hover:bg-secondary-fixed/70 transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed text-label-sm font-label-sm tabular-nums">Sắp cấm 3/20</span>
+<span class="score-pill px-2 py-0.5 rounded bg-surface-container-low text-on-surface text-label-sm font-label-sm tabular-nums">5.9</span>
+</div>
+</td>
+<td class="p-2 text-center cursor-pointer hover:bg-surface-container-low transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant text-label-sm font-label-sm tabular-nums">Nghỉ 1b</span>
+<span class="score-pill px-2 py-0.5 rounded bg-surface-container-low text-on-surface text-label-sm font-label-sm tabular-nums">6.4</span>
+</div>
+</td>
+<td class="p-2 text-center cursor-pointer hover:bg-surface-container-low transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant text-label-sm font-label-sm tabular-nums">Nghỉ 2b</span>
+<span class="score-pill px-2 py-0.5 rounded border border-error bg-surface-container-lowest text-error text-label-sm font-label-sm tabular-nums">4.7</span>
+</div>
+</td>
+<td class="p-2 text-center cursor-pointer hover:bg-surface-container-low transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed text-label-sm font-label-sm">Đi đủ</span>
+<span class="score-pill px-2 py-0.5 rounded bg-surface-container-low text-on-surface text-label-sm font-label-sm tabular-nums">7.1</span>
+</div>
+</td>
+<td class="p-2 text-center cursor-pointer hover:bg-surface-container-low transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed text-label-sm font-label-sm">Đi đủ</span>
+<span class="score-pill px-2 py-0.5 rounded bg-surface-container-low text-on-surface text-label-sm font-label-sm tabular-nums">6.5</span>
+</div>
+</td>
+<td class="p-2 text-center cursor-pointer hover:bg-surface-container-low transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed text-label-sm font-label-sm">Đi đủ</span>
+<span class="score-pill px-2 py-0.5 rounded bg-surface-container-low text-on-surface text-label-sm font-label-sm tabular-nums">7.3</span>
+</div>
+</td>
+<td class="px-3 py-2.5 text-center bg-surface-container-low/50 border-l border-outline-variant tabular-nums">
+<div class="font-semibold text-secondary">88%</div>
+<div class="text-label-sm font-label-sm text-on-surface-variant">ĐTB: 6.3</div>
+</td>
+</tr>
+<!-- Row 7: Lê Quốc Anh -->
+<tr class="student-row hover:bg-surface-container-low/60 transition-colors" data-attention="false" data-code="SV240119" data-name="Lê Quốc Anh">
+<td class="sticky left-0 z-10 bg-surface-container-lowest px-4 py-2.5 border-r border-outline-variant shadow-[2px_0_4px_-2px_rgba(0,0,0,0.06)]">
+<div class="flex items-center gap-2.5">
+<span class="w-1 h-9 rounded-full bg-tertiary-container shrink-0"></span>
+<div class="min-w-0">
+<div class="font-semibold text-on-surface truncate">Lê Quốc Anh</div>
+<div class="flex items-center gap-1.5 text-label-sm font-label-sm text-on-surface-variant tabular-nums">
+<span>SV240119</span>
+<span class="px-1.5 py-0.2 rounded bg-surface-container text-on-surface-variant">Bí thư</span>
+</div>
+</div>
+</div>
+</td>
+<td class="p-2 text-center cursor-pointer hover:bg-surface-container-low transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed text-label-sm font-label-sm">Đi đủ</span>
+<span class="score-pill px-2 py-0.5 rounded bg-surface-container-low text-on-surface text-label-sm font-label-sm tabular-nums">8.4</span>
+</div>
+</td>
+<td class="p-2 text-center cursor-pointer hover:bg-surface-container-low transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed text-label-sm font-label-sm">Đi đủ</span>
+<span class="score-pill px-2 py-0.5 rounded bg-surface-container-low text-on-surface text-label-sm font-label-sm tabular-nums">8.7</span>
+</div>
+</td>
+<td class="p-2 text-center cursor-pointer hover:bg-surface-container-low transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed text-label-sm font-label-sm">Đi đủ</span>
+<span class="score-pill px-2 py-0.5 rounded bg-surface-container-low text-on-surface text-label-sm font-label-sm tabular-nums">7.9</span>
+</div>
+</td>
+<td class="p-2 text-center cursor-pointer hover:bg-surface-container-low transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed text-label-sm font-label-sm">Đi đủ</span>
+<span class="score-pill px-2 py-0.5 rounded bg-surface-container-low text-on-surface text-label-sm font-label-sm tabular-nums">9.1</span>
+</div>
+</td>
+<td class="p-2 text-center cursor-pointer hover:bg-surface-container-low transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed text-label-sm font-label-sm">Đi đủ</span>
+<span class="score-pill px-2 py-0.5 rounded bg-surface-container-low text-on-surface text-label-sm font-label-sm tabular-nums">8.2</span>
+</div>
+</td>
+<td class="p-2 text-center cursor-pointer hover:bg-surface-container-low transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed text-label-sm font-label-sm">Đi đủ</span>
+<span class="score-pill px-2 py-0.5 rounded bg-surface-container-low text-on-surface text-label-sm font-label-sm tabular-nums">8.9</span>
+</div>
+</td>
+<td class="px-3 py-2.5 text-center bg-surface-container-low/50 border-l border-outline-variant tabular-nums">
+<div class="font-semibold text-tertiary-container">100%</div>
+<div class="text-label-sm font-label-sm text-on-surface-variant">ĐTB: 8.5</div>
+</td>
+</tr>
+<!-- Row 8: Hoàng Thị Hương -->
+<tr class="student-row hover:bg-surface-container-low/60 transition-colors" data-attention="false" data-code="SV240124" data-name="Hoàng Thị Hương">
+<td class="sticky left-0 z-10 bg-surface-container-lowest px-4 py-2.5 border-r border-outline-variant shadow-[2px_0_4px_-2px_rgba(0,0,0,0.06)]">
+<div class="flex items-center gap-2.5">
+<span class="w-1 h-9 rounded-full bg-tertiary-container shrink-0"></span>
+<div class="min-w-0">
+<div class="font-semibold text-on-surface truncate">Hoàng Thị Hương</div>
+<div class="flex items-center gap-1.5 text-label-sm font-label-sm text-on-surface-variant tabular-nums">
+<span>SV240124</span>
+<span class="px-1.5 py-0.2 rounded bg-surface-container text-on-surface-variant">Sinh viên</span>
+</div>
+</div>
+</div>
+</td>
+<td class="p-2 text-center cursor-pointer hover:bg-surface-container-low transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant text-label-sm font-label-sm tabular-nums">Nghỉ 1b</span>
+<span class="score-pill px-2 py-0.5 rounded bg-surface-container-low text-on-surface text-label-sm font-label-sm tabular-nums">7.5</span>
+</div>
+</td>
+<td class="p-2 text-center cursor-pointer hover:bg-surface-container-low transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed text-label-sm font-label-sm">Đi đủ</span>
+<span class="score-pill px-2 py-0.5 rounded bg-surface-container-low text-on-surface text-label-sm font-label-sm tabular-nums">8.0</span>
+</div>
+</td>
+<td class="p-2 text-center cursor-pointer hover:bg-surface-container-low transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed text-label-sm font-label-sm">Đi đủ</span>
+<span class="score-pill px-2 py-0.5 rounded bg-surface-container-low text-on-surface text-label-sm font-label-sm tabular-nums">7.4</span>
+</div>
+</td>
+<td class="p-2 text-center cursor-pointer hover:bg-surface-container-low transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed text-label-sm font-label-sm">Đi đủ</span>
+<span class="score-pill px-2 py-0.5 rounded bg-surface-container-low text-on-surface text-label-sm font-label-sm tabular-nums">8.2</span>
+</div>
+</td>
+<td class="p-2 text-center cursor-pointer hover:bg-surface-container-low transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed text-label-sm font-label-sm">Đi đủ</span>
+<span class="score-pill px-2 py-0.5 rounded bg-surface-container-low text-on-surface text-label-sm font-label-sm tabular-nums">8.7</span>
+</div>
+</td>
+<td class="p-2 text-center cursor-pointer hover:bg-surface-container-low transition-colors">
+<div class="inline-flex flex-col items-center gap-1">
+<span class="att-chip px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed text-label-sm font-label-sm">Đi đủ</span>
+<span class="score-pill px-2 py-0.5 rounded bg-surface-container-low text-on-surface text-label-sm font-label-sm tabular-nums">8.3</span>
+</div>
+</td>
+<td class="px-3 py-2.5 text-center bg-surface-container-low/50 border-l border-outline-variant tabular-nums">
+<div class="font-semibold text-tertiary-container">98%</div>
+<div class="text-label-sm font-label-sm text-on-surface-variant">ĐTB: 8.0</div>
+</td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<!-- 2. Bottom Split Section (60% / 40%) -->
+<div class="grid grid-cols-12 gap-5">
+<!-- Left Card (60% -> 7 cols): Bản đồ chuyên cần theo Ngày — Tháng 12/2026 -->
+<section class="col-span-12 lg:col-span-7 bg-surface-container-lowest rounded-xl border border-outline-variant shadow-sm p-5 flex flex-col justify-between">
+<div>
+<div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+<div>
+<h2 class="text-headline-sm font-headline-sm text-on-surface">Bản đồ chuyên cần theo Ngày — Tháng 12/2026</h2>
+<p class="text-body-sm font-body-sm text-on-surface-variant">Nhấp vào từng ngày để xem chi tiết sinh viên vắng</p>
+</div>
+<div class="flex items-center gap-3 text-label-sm font-label-sm text-on-surface-variant">
+<span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-tertiary-fixed border border-tertiary-fixed-dim"></span>0 vắng</span>
+<span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-secondary-fixed border border-secondary-fixed-dim"></span>1–2 vắng</span>
+<span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-error-container border border-error/40"></span>≥3 vắng</span>
+</div>
+</div>
+<!-- Calendar Grid Mon–Sun -->
+<div class="grid grid-cols-7 gap-1.5 text-center mb-2">
+<div class="text-label-sm font-label-sm text-on-surface-variant py-1">Thứ 2</div>
+<div class="text-label-sm font-label-sm text-on-surface-variant py-1">Thứ 3</div>
+<div class="text-label-sm font-label-sm text-on-surface-variant py-1">Thứ 4</div>
+<div class="text-label-sm font-label-sm text-on-surface-variant py-1">Thứ 5</div>
+<div class="text-label-sm font-label-sm text-on-surface-variant py-1">Thứ 6</div>
+<div class="text-label-sm font-label-sm text-on-surface-variant py-1">Thứ 7</div>
+<div class="text-label-sm font-label-sm text-on-surface-variant py-1">Chủ nhật</div>
+</div>
+<div class="grid grid-cols-7 gap-1.5" id="calendarGrid">
+<!-- Empty offset for Dec 2026 starting Tuesday -->
+<div class="h-12 rounded-lg bg-surface-container-low/40"></div>
+<button class="cal-day h-12 rounded-lg bg-tertiary-fixed/50 border border-tertiary-fixed-dim/60 hover:border-tertiary-container p-1.5 flex flex-col items-center justify-center transition-all" data-absent="0" data-day="01/12" type="button">
+<span class="text-label-md font-label-md text-on-surface tabular-nums">1</span>
+<span class="text-label-sm font-label-sm text-on-tertiary-fixed">0 vắng</span>
+</button>
+<button class="cal-day h-12 rounded-lg bg-secondary-fixed/50 border border-secondary-fixed-dim/60 hover:border-secondary p-1.5 flex flex-col items-center justify-center transition-all" data-absent="1" data-day="02/12" type="button">
+<span class="text-label-md font-label-md text-on-surface tabular-nums">2</span>
+<span class="text-label-sm font-label-sm text-on-secondary-fixed">1 vắng</span>
+</button>
+<button class="cal-day h-12 rounded-lg bg-tertiary-fixed/50 border border-tertiary-fixed-dim/60 hover:border-tertiary-container p-1.5 flex flex-col items-center justify-center transition-all" data-absent="0" data-day="03/12" type="button">
+<span class="text-label-md font-label-md text-on-surface tabular-nums">3</span>
+<span class="text-label-sm font-label-sm text-on-tertiary-fixed">0 vắng</span>
+</button>
+<button class="cal-day h-12 rounded-lg bg-secondary-fixed/50 border border-secondary-fixed-dim/60 hover:border-secondary p-1.5 flex flex-col items-center justify-center transition-all" data-absent="2" data-day="04/12" type="button">
+<span class="text-label-md font-label-md text-on-surface tabular-nums">4</span>
+<span class="text-label-sm font-label-sm text-on-secondary-fixed">2 vắng</span>
+</button>
+<button class="cal-day h-12 rounded-lg bg-tertiary-fixed/50 border border-tertiary-fixed-dim/60 hover:border-tertiary-container p-1.5 flex flex-col items-center justify-center transition-all" data-absent="0" data-day="05/12" type="button">
+<span class="text-label-md font-label-md text-on-surface tabular-nums">5</span>
+<span class="text-label-sm font-label-sm text-on-tertiary-fixed">0 vắng</span>
+</button>
+<div class="h-12 rounded-lg bg-surface-container-low/60 flex items-center justify-center text-label-sm font-label-sm text-on-surface-variant">6</div>
+<button class="cal-day h-12 rounded-lg bg-tertiary-fixed/50 border border-tertiary-fixed-dim/60 hover:border-tertiary-container p-1.5 flex flex-col items-center justify-center transition-all" data-absent="0" data-day="07/12" type="button">
+<span class="text-label-md font-label-md text-on-surface tabular-nums">7</span>
+<span class="text-label-sm font-label-sm text-on-tertiary-fixed">0 vắng</span>
+</button>
+<button class="cal-day h-12 rounded-lg bg-error-container/60 border border-error/40 hover:border-error p-1.5 flex flex-col items-center justify-center transition-all" data-absent="3" data-day="08/12" type="button">
+<span class="text-label-md font-label-md text-on-surface tabular-nums">8</span>
+<span class="text-label-sm font-label-sm text-on-error-container">3 vắng</span>
+</button>
+<button class="cal-day h-12 rounded-lg bg-secondary-fixed/50 border border-secondary-fixed-dim/60 hover:border-secondary p-1.5 flex flex-col items-center justify-center transition-all" data-absent="1" data-day="09/12" type="button">
+<span class="text-label-md font-label-md text-on-surface tabular-nums">9</span>
+<span class="text-label-sm font-label-sm text-on-secondary-fixed">1 vắng</span>
+</button>
+<button class="cal-day h-12 rounded-lg bg-tertiary-fixed/50 border border-tertiary-fixed-dim/60 hover:border-tertiary-container p-1.5 flex flex-col items-center justify-center transition-all" data-absent="0" data-day="10/12" type="button">
+<span class="text-label-md font-label-md text-on-surface tabular-nums">10</span>
+<span class="text-label-sm font-label-sm text-on-tertiary-fixed">0 vắng</span>
+</button>
+<button class="cal-day h-12 rounded-lg bg-secondary-fixed/50 border border-secondary-fixed-dim/60 hover:border-secondary p-1.5 flex flex-col items-center justify-center transition-all" data-absent="2" data-day="11/12" type="button">
+<span class="text-label-md font-label-md text-on-surface tabular-nums">11</span>
+<span class="text-label-sm font-label-sm text-on-secondary-fixed">2 vắng</span>
+</button>
+<button class="cal-day h-12 rounded-lg bg-tertiary-fixed/50 border border-tertiary-fixed-dim/60 hover:border-tertiary-container p-1.5 flex flex-col items-center justify-center transition-all" data-absent="0" data-day="12/12" type="button">
+<span class="text-label-md font-label-md text-on-surface tabular-nums">12</span>
+<span class="text-label-sm font-label-sm text-on-tertiary-fixed">0 vắng</span>
+</button>
+<div class="h-12 rounded-lg bg-surface-container-low/60 flex items-center justify-center text-label-sm font-label-sm text-on-surface-variant">13</div>
+<!-- Selected Day: 14/12 -->
+<button class="cal-day h-12 rounded-lg bg-error-container border-2 border-primary-container p-1.5 flex flex-col items-center justify-center shadow-sm transition-all" data-absent="4" data-day="14/12" type="button">
+<span class="text-label-md font-label-md font-bold text-primary-container tabular-nums">14</span>
+<span class="text-label-sm font-label-sm font-semibold text-on-error-container">4 vắng</span>
+</button>
+<button class="cal-day h-12 rounded-lg bg-secondary-fixed/50 border border-secondary-fixed-dim/60 hover:border-secondary p-1.5 flex flex-col items-center justify-center transition-all" data-absent="1" data-day="15/12" type="button">
+<span class="text-label-md font-label-md text-on-surface tabular-nums">15</span>
+<span class="text-label-sm font-label-sm text-on-secondary-fixed">1 vắng</span>
+</button>
+<button class="cal-day h-12 rounded-lg bg-tertiary-fixed/50 border border-tertiary-fixed-dim/60 hover:border-tertiary-container p-1.5 flex flex-col items-center justify-center transition-all" data-absent="0" data-day="16/12" type="button">
+<span class="text-label-md font-label-md text-on-surface tabular-nums">16</span>
+<span class="text-label-sm font-label-sm text-on-tertiary-fixed">0 vắng</span>
+</button>
+<button class="cal-day h-12 rounded-lg bg-tertiary-fixed/50 border border-tertiary-fixed-dim/60 hover:border-tertiary-container p-1.5 flex flex-col items-center justify-center transition-all" data-absent="0" data-day="17/12" type="button">
+<span class="text-label-md font-label-md text-on-surface tabular-nums">17</span>
+<span class="text-label-sm font-label-sm text-on-tertiary-fixed">0 vắng</span>
+</button>
+<button class="cal-day h-12 rounded-lg bg-surface-container-low border border-outline-variant/50 p-1.5 flex flex-col items-center justify-center text-on-surface-variant" data-absent="0" data-day="18/12" type="button">
+<span class="text-label-md font-label-md tabular-nums">18</span>
+<span class="text-label-sm font-label-sm">Chưa tới</span>
+</button>
+<button class="cal-day h-12 rounded-lg bg-surface-container-low border border-outline-variant/50 p-1.5 flex flex-col items-center justify-center text-on-surface-variant" data-absent="0" data-day="19/12" type="button">
+<span class="text-label-md font-label-md tabular-nums">19</span>
+<span class="text-label-sm font-label-sm">Chưa tới</span>
+</button>
+<div class="h-12 rounded-lg bg-surface-container-low/60 flex items-center justify-center text-label-sm font-label-sm text-on-surface-variant">20</div>
+</div>
+</div>
+<!-- Selected Day Detail Strip -->
+<div class="mt-4 pt-3 border-t border-outline-variant/70 flex flex-wrap items-center justify-between gap-2" id="dayDetailStrip">
+<div class="flex items-center gap-2 text-body-sm font-body-sm">
+<span class="px-2 py-0.5 rounded bg-primary-container text-on-primary text-label-sm font-label-sm tabular-nums">14/12/2026</span>
+<span class="font-medium text-on-surface">Vắng 4 sinh viên:</span>
+<span class="text-on-surface-variant">Nguyễn Văn Hùng, Trần Văn Tiến, Đỗ Hải Nam, Vũ Đức Minh</span>
+</div>
+<a class="text-label-md font-label-md text-primary-container hover:underline flex items-center gap-1" href="#">
+<span>Xem chi tiết ngày 14/12</span>
+<span class="material-symbols-outlined text-[16px]">arrow_forward</span>
+</a>
+</div>
+</section>
+<!-- Right Card (40% -> 5 cols): Cảnh báo Nghỉ nhiều ngày liên tiếp -->
+<section class="col-span-12 lg:col-span-5 bg-surface-container-lowest rounded-xl border border-outline-variant shadow-sm p-5 flex flex-col">
+<div class="flex items-center justify-between mb-4">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[20px] text-error">warning</span>
+<h2 class="text-headline-sm font-headline-sm text-on-surface">Cảnh báo Nghỉ nhiều ngày liên tiếp</h2>
+</div>
+<span class="px-2.5 py-0.5 rounded-full bg-error-container text-on-error-container text-label-sm font-label-sm">3 sinh viên</span>
+</div>
+<div class="space-y-3 flex-1">
+<!-- Alert Item 1 -->
+<div class="p-3.5 rounded-xl border border-error/30 bg-error-container/20 flex flex-col gap-2.5">
+<div class="flex items-start justify-between gap-2">
+<div>
+<div class="font-semibold text-on-surface">Nguyễn Văn Hùng <span class="text-label-sm font-label-sm text-on-surface-variant tabular-nums">(SV240101)</span></div>
+<div class="text-body-sm font-body-sm text-on-surface-variant mt-0.5">Môn nghỉ: Mạng MT, Cấu trúc MT</div>
+</div>
+<span class="px-2.5 py-1 rounded-full bg-error-container text-on-error-container text-label-sm font-label-sm shrink-0">Nghỉ 3 ngày liên tiếp</span>
+</div>
+<div class="flex items-center justify-end gap-2">
+<button class="px-3 py-1 rounded-lg border border-outline-variant bg-surface-container-lowest hover:bg-surface-container-low text-label-md font-label-md text-on-surface transition-all" type="button">Hồ sơ</button>
+<button class="px-3 py-1 rounded-lg bg-primary-container hover:bg-primary text-on-primary text-label-md font-label-md transition-all" type="button">Nhắn PH</button>
+</div>
+</div>
+<!-- Alert Item 2 -->
+<div class="p-3.5 rounded-xl border border-error/30 bg-error-container/20 flex flex-col gap-2.5">
+<div class="flex items-start justify-between gap-2">
+<div>
+<div class="font-semibold text-on-surface">Trần Văn Tiến <span class="text-label-sm font-label-sm text-on-surface-variant tabular-nums">(SV240108)</span></div>
+<div class="text-body-sm font-body-sm text-on-surface-variant mt-0.5">Môn nghỉ: Python CB, Tiếng Anh 1</div>
+</div>
+<span class="px-2.5 py-1 rounded-full bg-error-container text-on-error-container text-label-sm font-label-sm shrink-0">Nghỉ 3 ngày liên tiếp</span>
+</div>
+<div class="flex items-center justify-end gap-2">
+<button class="px-3 py-1 rounded-lg border border-outline-variant bg-surface-container-lowest hover:bg-surface-container-low text-label-md font-label-md text-on-surface transition-all" type="button">Hồ sơ</button>
+<button class="px-3 py-1 rounded-lg bg-primary-container hover:bg-primary text-on-primary text-label-md font-label-md transition-all" type="button">Nhắn PH</button>
+</div>
+</div>
+<!-- Alert Item 3 -->
+<div class="p-3.5 rounded-xl border border-secondary/30 bg-secondary-fixed/25 flex flex-col gap-2.5">
+<div class="flex items-start justify-between gap-2">
+<div>
+<div class="font-semibold text-on-surface">Đỗ Hải Nam <span class="text-label-sm font-label-sm text-on-surface-variant tabular-nums">(SV240105)</span></div>
+<div class="text-body-sm font-body-sm text-on-surface-variant mt-0.5">Môn nghỉ: Python CB, Cấu trúc MT</div>
+</div>
+<span class="px-2.5 py-1 rounded-full bg-secondary-fixed text-on-secondary-fixed text-label-sm font-label-sm shrink-0">Nghỉ 2 ngày liên tiếp</span>
+</div>
+<div class="flex items-center justify-end gap-2">
+<button class="px-3 py-1 rounded-lg border border-outline-variant bg-surface-container-lowest hover:bg-surface-container-low text-label-md font-label-md text-on-surface transition-all" type="button">Hồ sơ</button>
+<button class="px-3 py-1 rounded-lg bg-primary-container hover:bg-primary text-on-primary text-label-md font-label-md transition-all" type="button">Nhắn PH</button>
+</div>
+</div>
+</div>
+</section>
+</div>
+</main>
+</div>
+<!-- Lightweight Vanilla JS for Interactive Filtering & Mode Switching -->
+<script>
+    (function () {
+      const searchInput = document.getElementById('studentSearch');
+      const attentionToggle = document.getElementById('attentionToggle');
+      const rows = document.querySelectorAll('.student-row');
+      const modeBtns = document.querySelectorAll('.mode-btn');
+      const attChips = document.querySelectorAll('.att-chip');
+      const scorePills = document.querySelectorAll('.score-pill');
+
+      function filterRows() {
+        const query = searchInput.value.trim().toLowerCase();
+        const onlyAttention = attentionToggle.checked;
+
+        rows.forEach(row => {
+          const name = row.dataset.name.toLowerCase();
+          const code = row.dataset.code.toLowerCase();
+          const isAttention = row.dataset.attention === 'true';
+
+          const matchesSearch = !query || name.includes(query) || code.includes(query);
+          const matchesAttention = !onlyAttention || isAttention;
+
+          row.style.display = (matchesSearch && matchesAttention) ? '' : 'none';
+        });
+      }
+
+      searchInput.addEventListener('input', filterRows);
+      attentionToggle.addEventListener('change', filterRows);
+
+      modeBtns.forEach(btn => {
+        btn.addEventListener('click', () => {
+          modeBtns.forEach(b => {
+            b.classList.remove('bg-primary-container', 'text-on-primary', 'font-semibold', 'shadow-sm');
+            b.classList.add('text-on-surface-variant');
+          });
+          btn.classList.add('bg-primary-container', 'text-on-primary', 'font-semibold', 'shadow-sm');
+          btn.classList.remove('text-on-surface-variant');
+
+          const mode = btn.dataset.mode;
+          attChips.forEach(el => el.style.display = (mode === 'score') ? 'none' : '');
+          scorePills.forEach(el => el.style.display = (mode === 'attendance') ? 'none' : '');
+        });
+      });
+
+      // Calendar Day Click
+      const calDays = document.querySelectorAll('.cal-day');
+      const dayDetailStrip = document.getElementById('dayDetailStrip');
+      calDays.forEach(dayBtn => {
+        dayBtn.addEventListener('click', () => {
+          const day = dayBtn.dataset.day;
+          const absent = dayBtn.dataset.absent;
+          calDays.forEach(d => d.classList.remove('border-2', 'border-primary-container', 'shadow-sm'));
+          dayBtn.classList.add('border-2', 'border-primary-container', 'shadow-sm');
+
+          if (absent === '0') {
+            dayDetailStrip.innerHTML = `
+              <div class="flex items-center gap-2 text-body-sm font-body-sm">
+                <span class="px-2 py-0.5 rounded bg-primary-container text-on-primary text-label-sm font-label-sm tabular-nums">${day}/2026</span>
+                <span class="font-medium text-tertiary-container">Cả lớp đi học đầy đủ (0 sinh viên vắng).</span>
+              </div>
+              <span class="text-label-md font-label-md text-on-surface-variant">Chuyên cần 100%</span>
+            `;
+          } else {
+            dayDetailStrip.innerHTML = `
+              <div class="flex items-center gap-2 text-body-sm font-body-sm">
+                <span class="px-2 py-0.5 rounded bg-primary-container text-on-primary text-label-sm font-label-sm tabular-nums">${day}/2026</span>
+                <span class="font-medium text-on-surface">Vắng ${absent} sinh viên:</span>
+                <span class="text-on-surface-variant">Nguyễn Văn Hùng, Trần Văn Tiến${absent > 2 ? ', Đỗ Hải Nam' : ''}${absent > 3 ? ', Vũ Đức Minh' : ''}</span>
+              </div>
+              <a href="#" class="text-label-md font-label-md text-primary-container hover:underline flex items-center gap-1">
+                <span>Xem chi tiết ngày ${day}</span>
+                <span class="material-symbols-outlined text-[16px]">arrow_forward</span>
+              </a>
+            `;
+          }
+        });
+      });
+    })();
+  </script>
+</body></html>

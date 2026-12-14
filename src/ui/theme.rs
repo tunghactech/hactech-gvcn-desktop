@@ -1,39 +1,39 @@
 use egui::{Color32, Context, FontData, FontDefinitions, FontFamily, Frame, Margin, RichText, Rounding, Stroke, Style, Ui, Vec2, Visuals};
 
-// Bảng màu Windows 11 Fluent Light + Nhận diện HACTECH
-pub const BRAND: Color32 = Color32::from_rgb(0x80, 0x00, 0x20);
+// Bảng màu Clean Academic Enterprise v3.0 + Nhận diện HACTECH
+pub const BRAND: Color32 = Color32::from_rgb(0x8B, 0x15, 0x38);
 pub const BRAND_SOFT: Color32 = Color32::from_rgb(0xFD, 0xF2, 0xF4);
-pub const BG_APP: Color32 = Color32::from_rgb(0xF3, 0xF4, 0xF6);
+pub const BG_APP: Color32 = Color32::from_rgb(0xF4, 0xF6, 0xF9);
 pub const BG_CARD: Color32 = Color32::WHITE;
-pub const BG_SIDEBAR: Color32 = Color32::from_rgb(0xF8, 0xFA, 0xFC);
+pub const BG_SIDEBAR: Color32 = Color32::WHITE;
 pub const BORDER: Color32 = Color32::from_rgb(0xE2, 0xE8, 0xF0);
 pub const TEXT_MAIN: Color32 = Color32::from_rgb(0x0F, 0x17, 0x2A);
 pub const TEXT_MUTED: Color32 = Color32::from_rgb(0x64, 0x74, 0x8B);
 
 pub const DANGER: Color32 = Color32::from_rgb(0xB9, 0x1C, 0x1C);
-pub const DANGER_BG: Color32 = Color32::from_rgb(0xFE, 0xE2, 0xE2);
+pub const DANGER_BG: Color32 = Color32::from_rgb(0xFE, 0xF2, 0xF2);
 pub const WARN: Color32 = Color32::from_rgb(0xB4, 0x53, 0x09);
-pub const WARN_BG: Color32 = Color32::from_rgb(0xFE, 0xF3, 0xC7);
+pub const WARN_BG: Color32 = Color32::from_rgb(0xFF, 0xFB, 0xEB);
 pub const SUCCESS: Color32 = Color32::from_rgb(0x15, 0x80, 0x3D);
-pub const SUCCESS_BG: Color32 = Color32::from_rgb(0xDC, 0xFC, 0xE7);
-pub const INFO: Color32 = Color32::from_rgb(0x03, 0x69, 0xA1);
-pub const INFO_BG: Color32 = Color32::from_rgb(0xE0, 0xF2, 0xFE);
+pub const SUCCESS_BG: Color32 = Color32::from_rgb(0xEC, 0xFD, 0xF5);
+pub const INFO: Color32 = Color32::from_rgb(0x1D, 0x4E, 0xD8);
+pub const INFO_BG: Color32 = Color32::from_rgb(0xEF, 0xF6, 0xFF);
 
 const EMBEDDED_VI_FONT: &[u8] = include_bytes!("../../assets/fonts/font_vi.ttf");
 
 pub fn setup_fonts_and_style(ctx: &Context) {
     let mut fonts = FontDefinitions::default();
 
-    // Ưu tiên Segoe UI có sẵn trên Windows 10/11, fallback font Tiếng Việt nhúng sẵn
+    // Ưu tiên font hệ thống Windows / macOS, fallback font Tiếng Việt nhúng sẵn
     #[allow(unused_mut)]
-    let mut loaded_win_font = false;
+    let mut loaded_sys_font = false;
     #[cfg(target_os = "windows")]
     {
         if let Ok(bytes) = std::fs::read(r"C:\Windows\Fonts\segoeui.ttf") {
             fonts
                 .font_data
                 .insert("vi_primary".to_owned(), FontData::from_owned(bytes));
-            loaded_win_font = true;
+            loaded_sys_font = true;
         }
     }
     #[cfg(target_os = "macos")]
@@ -46,12 +46,12 @@ pub fn setup_fonts_and_style(ctx: &Context) {
                 fonts
                     .font_data
                     .insert("vi_primary".to_owned(), FontData::from_owned(bytes));
-                loaded_win_font = true;
+                loaded_sys_font = true;
                 break;
             }
         }
     }
-    if !loaded_win_font {
+    if !loaded_sys_font {
         fonts.font_data.insert(
             "vi_primary".to_owned(),
             FontData::from_static(EMBEDDED_VI_FONT),
@@ -99,6 +99,7 @@ pub fn card_frame() -> Frame {
         .inner_margin(Margin::same(12.0))
 }
 
+#[allow(dead_code)]
 pub fn kpi_card(
     ui: &mut Ui,
     title: &str,
@@ -135,6 +136,61 @@ pub fn badge(ui: &mut Ui, text: &str, fg: Color32, bg: Color32) {
         });
 }
 
+pub fn progress_bar(ui: &mut Ui, ratio: f32, width: f32, height: f32, fill: Color32) {
+    let clamped = ratio.clamp(0.0, 1.0);
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), egui::Sense::hover());
+    let track = Color32::from_rgb(0xE2, 0xE8, 0xF0);
+    let r = Rounding::same((height * 0.5).min(6.0));
+    ui.painter().rect_filled(rect, r, track);
+    if clamped > 0.0 {
+        let fw = (rect.width() * clamped).max(height.min(rect.width()));
+        let fill_rect = egui::Rect::from_min_size(rect.min, Vec2::new(fw, rect.height()));
+        ui.painter().rect_filled(fill_rect, r, fill);
+    }
+}
+
+pub fn segmented_bar(ui: &mut Ui, segments: &[(f32, Color32)], width: f32, height: f32) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), egui::Sense::hover());
+    let track = Color32::from_rgb(0xE2, 0xE8, 0xF0);
+    let r = Rounding::same((height * 0.5).min(6.0));
+    ui.painter().rect_filled(rect, r, track);
+
+    let total: f32 = segments.iter().map(|(v, _)| (*v).max(0.0)).sum();
+    if total <= 0.0 {
+        return;
+    }
+    let mut x = rect.min.x;
+    let non_zero: Vec<(f32, Color32)> = segments
+        .iter()
+        .copied()
+        .filter(|(v, _)| *v > 0.0)
+        .collect();
+    for (idx, (val, col)) in non_zero.iter().enumerate() {
+        let seg_w = if idx + 1 == non_zero.len() {
+            (rect.max.x - x).max(0.0)
+        } else {
+            rect.width() * (*val / total)
+        };
+        if seg_w > 0.5 {
+            let seg_rect = egui::Rect::from_min_size(egui::pos2(x, rect.min.y), Vec2::new(seg_w, rect.height()));
+            ui.painter().rect_filled(seg_rect, Rounding::same(2.0), *col);
+        }
+        x += seg_w;
+    }
+}
+
+pub fn avatar_circle(ui: &mut Ui, initials: &str, diameter: f32, bg: Color32, fg: Color32) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(diameter), egui::Sense::hover());
+    ui.painter().circle_filled(rect.center(), diameter * 0.5, bg);
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        initials,
+        egui::FontId::proportional((diameter * 0.36).max(12.0)),
+        fg,
+    );
+}
+
 pub fn alert_colors(level: &str) -> (Color32, Color32) {
     match level {
         "critical" => (DANGER, DANGER_BG),
@@ -146,4 +202,10 @@ pub fn alert_colors(level: &str) -> (Color32, Color32) {
 
 pub fn primary_button(text: &str) -> egui::Button<'_> {
     egui::Button::new(RichText::new(text).color(Color32::WHITE).strong()).fill(BRAND)
+}
+
+pub fn secondary_button(text: &str) -> egui::Button<'_> {
+    egui::Button::new(RichText::new(text).color(TEXT_MAIN).strong())
+        .fill(Color32::WHITE)
+        .stroke(Stroke::new(1.0_f32, BORDER))
 }
