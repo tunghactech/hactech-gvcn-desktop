@@ -111,16 +111,16 @@ pub fn render_notebook(
             checklist_box(
                 &mut cols[0],
                 "1. Danh sách SV (DS_SV)",
-                &format!("{}/{} đầy đủ ✓", k.student_count, k.student_count),
+                &format!("{}/{} đầy đủ", k.student_count, k.student_count),
                 true,
             );
             checklist_box(
                 &mut cols[1],
                 "2. Học phí tháng",
                 &if k.tuition_unpaid_count == 0 {
-                    "Đã hoàn thành 100% ✓".to_string()
+                    "Đã hoàn thành 100%".to_string()
                 } else {
-                    format!("Còn {} em chưa nộp ⚠", k.tuition_unpaid_count)
+                    format!("Còn {} em chưa nộp", k.tuition_unpaid_count)
                 },
                 k.tuition_unpaid_count == 0,
             );
@@ -128,9 +128,9 @@ pub fn render_notebook(
                 &mut cols[2],
                 "3. Họp lớp (BB_HOP_LOP)",
                 &if data.dashboard.meeting_records.is_empty() {
-                    "Chưa nhập biên bản ⚠".to_string()
+                    "Chưa nhập biên bản".to_string()
                 } else {
-                    format!("Đã ghi {} buổi ✓", data.dashboard.meeting_records.len())
+                    format!("Đã ghi {} buổi", data.dashboard.meeting_records.len())
                 },
                 !data.dashboard.meeting_records.is_empty(),
             );
@@ -138,18 +138,18 @@ pub fn render_notebook(
                 &mut cols[3],
                 "4. Phản ánh (PHAN_ANH)",
                 &if pending_feedbacks == 0 && !data.dashboard.contact_logs.is_empty() {
-                    format!("Đã xử lý {} mục ✓", data.dashboard.contact_logs.len())
+                    format!("Đã xử lý {} mục", data.dashboard.contact_logs.len())
                 } else if data.dashboard.contact_logs.is_empty() {
-                    "Chưa có ghi nhận ⚠".to_string()
+                    "Chưa có ghi nhận".to_string()
                 } else {
-                    format!("{} mục chờ xử lý ⚠", pending_feedbacks)
+                    format!("{} mục chờ xử lý", pending_feedbacks)
                 },
                 pending_feedbacks == 0 && !data.dashboard.contact_logs.is_empty(),
             );
             checklist_box(
                 &mut cols[4],
                 "5. Vi phạm & KT (BC_VP_KT)",
-                &format!("{} bản ghi ✓", data.dashboard.conduct_records.len()),
+                &format!("{} bản ghi", data.dashboard.conduct_records.len()),
                 true,
             );
         });

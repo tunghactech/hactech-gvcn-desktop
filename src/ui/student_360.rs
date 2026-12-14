@@ -162,267 +162,302 @@ pub fn render_student_360(
     }
 
     let total_h = ui.available_height().max(520.0);
-    let master_w = 285.0_f32;
+    let master_w = 290.0_f32;
     let detail_w = (ui.available_width() - master_w - 12.0).max(460.0);
 
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 12.0;
 
         // ===================== CỘT TRÁI: DANH SÁCH LỚP =====================
-        egui::Frame::none()
-            .fill(BG_CARD)
-            .stroke(Stroke::new(1.0_f32, BORDER))
-            .rounding(Rounding::same(8.0))
-            .inner_margin(egui::Margin::same(10.0))
-            .show(ui, |ui| {
-                ui.set_width(master_w);
+        let left_outer = ui.allocate_ui_with_layout(
+            Vec2::new(master_w, total_h - 4.0),
+            egui::Layout::top_down(egui::Align::LEFT),
+            |ui| {
+                egui::Frame::none()
+                    .fill(BG_CARD)
+                    .stroke(Stroke::new(1.0_f32, BORDER))
+                    .rounding(Rounding::same(8.0))
+                    .inner_margin(egui::Margin::same(10.0))
+                    .show(ui, |ui| {
+                        ui.set_width(master_w - 22.0);
+                        ui.set_min_height(total_h - 26.0);
+                        ui.set_max_height(total_h - 26.0);
+                        ui.vertical(|ui| {
+                            let q = state.search_text.trim().to_lowercase();
+                            let filtered: Vec<&StudentRowDto> = data
+                                .dashboard
+                                .students
+                                .iter()
+                                .filter(|st| {
+                                    match state.filter.as_str() {
+                                        "critical" if st.alert_level != "critical" => return false,
+                                        "warning" if st.alert_level != "warning" && st.alert_level != "critical" => {
+                                            return false
+                                        }
+                                        "unpaid"
+                                            if st.tuition_status != "unpaid"
+                                                && st.tuition_status != "withdrawing" =>
+                                        {
+                                            return false
+                                        }
+                                        "perfect" if st.absent_semester > 0 => return false,
+                                        _ => {}
+                                    }
+                                    if !q.is_empty() {
+                                        let hay = format!(
+                                            "{} {} {} {} {}",
+                                            st.code, st.name, st.phone, st.father_phone, st.mother_phone
+                                        )
+                                        .to_lowercase();
+                                        if !hay.contains(&q) {
+                                            return false;
+                                        }
+                                    }
+                                    true
+                                })
+                                .collect();
+
+                            let cur_idx = filtered.iter().position(|s| s.id == current_sid);
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new(format!("Danh sách ({} SV)", filtered.len()))
+                                        .size(13.5)
+                                        .strong()
+                                        .color(TEXT_MAIN),
+                                );
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    let has_next = cur_idx
+                                        .map(|idx| idx + 1 < filtered.len())
+                                        .unwrap_or(!filtered.is_empty());
+                                    if ui
+                                        .add_enabled(has_next, egui::Button::new("Tiếp →").small())
+                                        .clicked()
+                                    {
+                                        let next_idx = cur_idx.map(|i| i + 1).unwrap_or(0);
+                                        if let Some(next_st) = filtered.get(next_idx) {
+                                            actions.push(UiAction::OpenInspector(next_st.id, None));
+                                        }
+                                    }
+                                    let has_prev = cur_idx.map(|idx| idx > 0).unwrap_or(false);
+                                    if ui
+                                        .add_enabled(has_prev, egui::Button::new("← Trước").small())
+                                        .clicked()
+                                    {
+                                        if let Some(idx) = cur_idx {
+                                            if idx > 0 {
+                                                actions.push(UiAction::OpenInspector(filtered[idx - 1].id, None));
+                                            }
+                                        }
+                                    }
+                                });
+                            });
+
+                            ui.add_space(6.0);
+                            ui.add(
+                                egui::TextEdit::singleline(&mut state.search_text)
+                                    .hint_text("Tìm tên, Mã SV, SĐT...")
+                                    .desired_width(master_w - 28.0),
+                            );
+                            ui.add_space(5.0);
+
+                            let filter_resp = ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+                                let cnt_all = data.dashboard.students.len();
+                                let cnt_red = data
+                                    .dashboard
+                                    .students
+                                    .iter()
+                                    .filter(|s| s.alert_level == "critical")
+                                    .count();
+                                let cnt_warn = data
+                                    .dashboard
+                                    .students
+                                    .iter()
+                                    .filter(|s| s.alert_level == "warning" || s.alert_level == "critical")
+                                    .count();
+                                let cnt_unpaid = data
+                                    .dashboard
+                                    .students
+                                    .iter()
+                                    .filter(|s| s.tuition_status == "unpaid" || s.tuition_status == "withdrawing")
+                                    .count();
+                                let cnt_perf = data
+                                    .dashboard
+                                    .students
+                                    .iter()
+                                    .filter(|s| s.absent_semester == 0)
+                                    .count();
+
+                                for (key, lbl) in [
+                                    ("all", format!("Tất cả ({})", cnt_all)),
+                                    ("critical", format!("Đỏ ({})", cnt_red)),
+                                    ("warning", format!("Cần chú ý ({})", cnt_warn)),
+                                    ("unpaid", format!("Chưa HP ({})", cnt_unpaid)),
+                                    ("perfect", format!("Đủ 100% ({})", cnt_perf)),
+                                ] {
+                                    let active = state.filter == key;
+                                    let btn = egui::Button::new(
+                                        RichText::new(lbl)
+                                            .size(11.0)
+                                            .strong()
+                                            .color(if active { Color32::WHITE } else { TEXT_MAIN }),
+                                    )
+                                    .fill(if active { BRAND } else { BG_APP })
+                                    .rounding(Rounding::same(10.0));
+                                    if ui.add(btn).clicked() {
+                                        state.filter = key.to_string();
+                                    }
+                                }
+                            });
+                            ui.ctx().data_mut(|d| {
+                                d.insert_temp(
+                                    egui::Id::new("stu360_filter_rect"),
+                                    filter_resp.response.rect,
+                                );
+                            });
+
+                            ui.add_space(6.0);
+                            ui.separator();
+
+                            ScrollArea::vertical()
+                                .id_salt("stu360_master_list")
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| {
+                                    if filtered.is_empty() {
+                                        ui.add_space(10.0);
+                                        ui.label(
+                                            RichText::new("Không có sinh viên nào khớp bộ lọc.")
+                                                .size(12.0)
+                                                .color(TEXT_MUTED),
+                                        );
+                                        return;
+                                    }
+                                    for (idx, st) in filtered.iter().enumerate() {
+                                        let is_sel = st.id == current_sid;
+                                        let (afg, _) = theme::alert_colors(&st.alert_level);
+                                        let card_h = 54.0_f32;
+                                        let (rect, resp) = ui.allocate_exact_size(
+                                            Vec2::new((master_w - 34.0).max(200.0), card_h),
+                                            Sense::click(),
+                                        );
+                                        if idx < 2 {
+                                            ui.ctx().data_mut(|d| {
+                                                d.insert_temp(
+                                                    egui::Id::new(format!("stu360_card_{}", idx)),
+                                                    rect,
+                                                );
+                                            });
+                                        }
+                                        let bg = if is_sel {
+                                            BRAND_SOFT
+                                        } else if resp.hovered() {
+                                            Color32::from_rgb(0xF8, 0xFA, 0xFC)
+                                        } else {
+                                            Color32::WHITE
+                                        };
+                                        ui.painter().rect_filled(rect, Rounding::same(6.0), bg);
+                                        ui.painter().rect_stroke(
+                                            rect,
+                                            Rounding::same(6.0),
+                                            Stroke::new(
+                                                if is_sel { 1.3_f32 } else { 0.8_f32 },
+                                                if is_sel { BRAND } else { BORDER },
+                                            ),
+                                        );
+                                        let bar = egui::Rect::from_min_size(rect.min, Vec2::new(4.0, card_h));
+                                        ui.painter().rect_filled(bar, Rounding::same(2.0), afg);
+
+                                        let role_suffix = if st.class_role != "student" && !st.role_label.is_empty() {
+                                            format!(" ({})", st.role_label)
+                                        } else {
+                                            String::new()
+                                        };
+                                        ui.painter().text(
+                                            rect.min + Vec2::new(10.0, 7.0),
+                                            egui::Align2::LEFT_TOP,
+                                            format!("{}{}", st.name, role_suffix),
+                                            egui::FontId::proportional(12.5),
+                                            if is_sel { BRAND } else { TEXT_MAIN },
+                                        );
+                                        let score_s = if st.avg_score > 0.0 {
+                                            format!("ĐTB {:.1}", st.avg_score)
+                                        } else {
+                                            "Chưa có điểm".to_string()
+                                        };
+                                        ui.painter().text(
+                                            rect.min + Vec2::new(10.0, 24.0),
+                                            egui::Align2::LEFT_TOP,
+                                            format!("{} • {} • {}", st.code, score_s, st.tuition_label),
+                                            egui::FontId::proportional(10.8),
+                                            TEXT_MUTED,
+                                        );
+                                        ui.painter().text(
+                                            rect.min + Vec2::new(10.0, 39.0),
+                                            egui::Align2::LEFT_TOP,
+                                            format!(
+                                                "Chuyên cần: {:.0}% (nghỉ {} buổi)",
+                                                st.attendance_rate, st.absent_semester
+                                            ),
+                                            egui::FontId::proportional(10.8),
+                                            afg,
+                                        );
+                                        if resp.clicked() {
+                                            actions.push(UiAction::OpenInspector(st.id, None));
+                                        }
+                                        ui.add_space(4.0);
+                                    }
+                                });
+                        });
+                    });
+            },
+        );
+        ui.ctx().data_mut(|d| {
+            d.insert_temp(egui::Id::new("stu360_left_rect"), left_outer.response.rect);
+        });
+
+        // ===================== CỘT PHẢI: CHI TIẾT 360° =====================
+        let right_outer = ui.allocate_ui_with_layout(
+            Vec2::new(detail_w, total_h - 4.0),
+            egui::Layout::top_down(egui::Align::LEFT),
+            |ui| {
+                ui.set_width(detail_w);
                 ui.set_min_height(total_h - 4.0);
                 ui.set_max_height(total_h - 4.0);
 
-                let q = state.search_text.trim().to_lowercase();
-                let filtered: Vec<&StudentRowDto> = data
-                    .dashboard
-                    .students
-                    .iter()
-                    .filter(|st| {
-                        match state.filter.as_str() {
-                            "critical" if st.alert_level != "critical" => return false,
-                            "warning" if st.alert_level != "warning" && st.alert_level != "critical" => {
-                                return false
-                            }
-                            "unpaid"
-                                if st.tuition_status != "unpaid"
-                                    && st.tuition_status != "withdrawing" =>
-                            {
-                                return false
-                            }
-                            "perfect" if st.absent_semester > 0 => return false,
-                            _ => {}
-                        }
-                        if !q.is_empty() {
-                            let hay = format!(
-                                "{} {} {} {} {}",
-                                st.code, st.name, st.phone, st.father_phone, st.mother_phone
-                            )
-                            .to_lowercase();
-                            if !hay.contains(&q) {
-                                return false;
-                            }
-                        }
-                        true
-                    })
-                    .collect();
-
-                let cur_idx = filtered.iter().position(|s| s.id == current_sid);
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(format!("Danh sách ({} SV)", filtered.len()))
-                            .size(13.5)
-                            .strong()
-                            .color(TEXT_MAIN),
-                    );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let has_next = cur_idx
-                            .map(|idx| idx + 1 < filtered.len())
-                            .unwrap_or(!filtered.is_empty());
-                        if ui
-                            .add_enabled(has_next, egui::Button::new("Tiếp →").small())
-                            .clicked()
-                        {
-                            let next_idx = cur_idx.map(|i| i + 1).unwrap_or(0);
-                            if let Some(next_st) = filtered.get(next_idx) {
-                                actions.push(UiAction::OpenInspector(next_st.id, None));
-                            }
-                        }
-                        let has_prev = cur_idx.map(|idx| idx > 0).unwrap_or(false);
-                        if ui
-                            .add_enabled(has_prev, egui::Button::new("← Trước").small())
-                            .clicked()
-                        {
-                            if let Some(idx) = cur_idx {
-                                if idx > 0 {
-                                    actions.push(UiAction::OpenInspector(filtered[idx - 1].id, None));
-                                }
-                            }
-                        }
-                    });
-                });
-
-                ui.add_space(6.0);
-                ui.add(
-                    egui::TextEdit::singleline(&mut state.search_text)
-                        .hint_text("Tìm tên, Mã SV, SĐT...")
-                        .desired_width(master_w - 4.0),
-                );
-                ui.add_space(5.0);
-
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
-                    let cnt_all = data.dashboard.students.len();
-                    let cnt_red = data
-                        .dashboard
-                        .students
-                        .iter()
-                        .filter(|s| s.alert_level == "critical")
-                        .count();
-                    let cnt_warn = data
-                        .dashboard
-                        .students
-                        .iter()
-                        .filter(|s| s.alert_level == "warning" || s.alert_level == "critical")
-                        .count();
-                    let cnt_unpaid = data
-                        .dashboard
-                        .students
-                        .iter()
-                        .filter(|s| s.tuition_status == "unpaid" || s.tuition_status == "withdrawing")
-                        .count();
-                    let cnt_perf = data
-                        .dashboard
-                        .students
-                        .iter()
-                        .filter(|s| s.absent_semester == 0)
-                        .count();
-
-                    for (key, lbl) in [
-                        ("all", format!("Tất cả ({})", cnt_all)),
-                        ("critical", format!("Đỏ ({})", cnt_red)),
-                        ("warning", format!("Cần chú ý ({})", cnt_warn)),
-                        ("unpaid", format!("Chưa HP ({})", cnt_unpaid)),
-                        ("perfect", format!("Đủ 100% ({})", cnt_perf)),
-                    ] {
-                        let active = state.filter == key;
-                        let btn = egui::Button::new(
-                            RichText::new(lbl)
-                                .size(11.0)
+                let Some(detail) = detail else {
+                    theme::card_frame().show(ui, |ui| {
+                        ui.set_width((detail_w - 26.0).max(200.0));
+                        ui.label(
+                            RichText::new("Chọn một sinh viên ở danh sách bên trái để xem trọn Hồ sơ 360°.")
+                                .size(14.0)
                                 .strong()
-                                .color(if active { Color32::WHITE } else { TEXT_MAIN }),
-                        )
-                        .fill(if active { BRAND } else { BG_APP })
-                        .rounding(Rounding::same(10.0));
-                        if ui.add(btn).clicked() {
-                            state.filter = key.to_string();
-                        }
-                    }
-                });
-
-                ui.add_space(6.0);
-                ui.separator();
+                                .color(TEXT_MUTED),
+                        );
+                    });
+                    return;
+                };
 
                 ScrollArea::vertical()
-                    .id_salt("stu360_master_list")
+                    .id_salt("stu360_detail_scroll")
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        if filtered.is_empty() {
-                            ui.add_space(10.0);
-                            ui.label(
-                                RichText::new("Không có sinh viên nào khớp bộ lọc.")
-                                    .size(12.0)
-                                    .color(TEXT_MUTED),
-                            );
-                            return;
-                        }
-                        for st in filtered {
-                            let is_sel = st.id == current_sid;
-                            let (afg, _) = theme::alert_colors(&st.alert_level);
-                            let card_h = 54.0_f32;
-                            let (rect, resp) = ui.allocate_exact_size(
-                                Vec2::new(ui.available_width() - 4.0, card_h),
-                                Sense::click(),
-                            );
-                            let bg = if is_sel {
-                                BRAND_SOFT
-                            } else if resp.hovered() {
-                                Color32::from_rgb(0xF8, 0xFA, 0xFC)
-                            } else {
-                                Color32::WHITE
-                            };
-                            ui.painter().rect_filled(rect, Rounding::same(6.0), bg);
-                            ui.painter().rect_stroke(
-                                rect,
-                                Rounding::same(6.0),
-                                Stroke::new(
-                                    if is_sel { 1.3_f32 } else { 0.8_f32 },
-                                    if is_sel { BRAND } else { BORDER },
-                                ),
-                            );
-                            let bar = egui::Rect::from_min_size(rect.min, Vec2::new(4.0, card_h));
-                            ui.painter().rect_filled(bar, Rounding::same(2.0), afg);
-
-                            let role_suffix = if st.class_role != "student" && !st.role_label.is_empty() {
-                                format!(" ({})", st.role_label)
-                            } else {
-                                String::new()
-                            };
-                            ui.painter().text(
-                                rect.min + Vec2::new(10.0, 7.0),
-                                egui::Align2::LEFT_TOP,
-                                format!("{}{}", st.name, role_suffix),
-                                egui::FontId::proportional(12.5),
-                                if is_sel { BRAND } else { TEXT_MAIN },
-                            );
-                            let score_s = if st.avg_score > 0.0 {
-                                format!("ĐTB {:.1}", st.avg_score)
-                            } else {
-                                "Chưa có điểm".to_string()
-                            };
-                            ui.painter().text(
-                                rect.min + Vec2::new(10.0, 24.0),
-                                egui::Align2::LEFT_TOP,
-                                format!("{} • {} • {}", st.code, score_s, st.tuition_label),
-                                egui::FontId::proportional(10.8),
-                                TEXT_MUTED,
-                            );
-                            ui.painter().text(
-                                rect.min + Vec2::new(10.0, 39.0),
-                                egui::Align2::LEFT_TOP,
-                                format!("Chuyên cần: {:.0}% (nghỉ {} buổi)", st.attendance_rate, st.absent_semester),
-                                egui::FontId::proportional(10.8),
-                                afg,
-                            );
-                            if resp.clicked() {
-                                actions.push(UiAction::OpenInspector(st.id, None));
-                            }
-                            ui.add_space(4.0);
-                        }
+                        ui.set_width((detail_w - 14.0).max(320.0));
+                        render_detail_body(
+                            ui,
+                            db,
+                            class_id,
+                            selected_class,
+                            selected_month,
+                            detail,
+                            focus_subject,
+                            state,
+                            actions,
+                        );
                     });
-            });
-
-        // ===================== CỘT PHẢI: CHI TIẾT 360° =====================
-        ui.vertical(|ui| {
-            ui.set_width(detail_w);
-            ui.set_min_height(total_h - 4.0);
-            ui.set_max_height(total_h - 4.0);
-
-            let Some(detail) = detail else {
-                theme::card_frame().show(ui, |ui| {
-                    ui.set_width(detail_w - 24.0);
-                    ui.label(
-                        RichText::new("Chọn một sinh viên ở danh sách bên trái để xem trọn Hồ sơ 360°.")
-                            .size(14.0)
-                            .strong()
-                            .color(TEXT_MUTED),
-                    );
-                });
-                return;
-            };
-
-            ScrollArea::vertical()
-                .id_salt("stu360_detail_scroll")
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    render_detail_body(
-                        ui,
-                        db,
-                        class_id,
-                        selected_class,
-                        selected_month,
-                        detail,
-                        focus_subject,
-                        state,
-                        actions,
-                    );
-                });
+            },
+        );
+        ui.ctx().data_mut(|d| {
+            d.insert_temp(egui::Id::new("stu360_detail_rect"), right_outer.response.rect);
         });
     });
 }
@@ -475,31 +510,32 @@ fn render_detail_body(
                     .color(TEXT_MUTED),
                 );
             });
+        });
 
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.add(theme::secondary_button("Sửa thông tin GĐ")).clicked() {
-                    state.edit.editing = !state.edit.editing;
-                }
-                if ui.add(theme::primary_button("Chép tin mẫu PH")).clicked() {
-                    let msg = parent_scripts::render_parent_message(
-                        &state.edit.selected_reason_id,
-                        p,
-                        selected_class,
-                        selected_month,
-                    );
-                    actions.push(UiAction::CopyText(msg));
-                }
-                if !p.mother_zalo_url.is_empty()
-                    && ui.add(theme::secondary_button("Zalo Mẹ")).clicked()
-                {
-                    let _ = open::that(&p.mother_zalo_url);
-                }
-                if !p.father_zalo_url.is_empty()
-                    && ui.add(theme::secondary_button("Zalo Bố")).clicked()
-                {
-                    let _ = open::that(&p.father_zalo_url);
-                }
-            });
+        ui.add_space(6.0);
+        ui.horizontal_wrapped(|ui| {
+            if !p.father_zalo_url.is_empty()
+                && ui.add(theme::secondary_button("Zalo Bố")).clicked()
+            {
+                let _ = open::that(&p.father_zalo_url);
+            }
+            if !p.mother_zalo_url.is_empty()
+                && ui.add(theme::secondary_button("Zalo Mẹ")).clicked()
+            {
+                let _ = open::that(&p.mother_zalo_url);
+            }
+            if ui.add(theme::primary_button("Chép tin mẫu PH")).clicked() {
+                let msg = parent_scripts::render_parent_message(
+                    &state.edit.selected_reason_id,
+                    p,
+                    selected_class,
+                    selected_month,
+                );
+                actions.push(UiAction::CopyText(msg));
+            }
+            if ui.add(theme::secondary_button("Sửa thông tin GĐ")).clicked() {
+                state.edit.editing = !state.edit.editing;
+            }
         });
 
         ui.add_space(8.0);
@@ -800,7 +836,7 @@ fn render_detail_body(
                 } else {
                     for tu in detail.tuitions.iter().take(6) {
                         let (lbl, fg, bg) = match tu.status.as_str() {
-                            "paid" => ("Đã nộp ✓", SUCCESS, SUCCESS_BG),
+                            "paid" => ("Đã nộp", SUCCESS, SUCCESS_BG),
                             "unpaid" => ("Chưa nộp", WARN, WARN_BG),
                             "withdrawing" => ("Xin rút HP", DANGER, DANGER_BG),
                             _ => ("Miễn giảm", INFO, INFO_BG),
@@ -873,12 +909,12 @@ fn render_detail_body(
                 .resizable(true)
                 .max_scroll_height(tbl_h)
                 .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
-                .column(Column::remainder().at_least(190.0))
-                .column(Column::initial(205.0))
-                .column(Column::initial(115.0))
-                .column(Column::initial(115.0))
-                .column(Column::initial(82.0))
-                .column(Column::initial(130.0))
+                .column(Column::remainder().at_least(155.0))
+                .column(Column::initial(165.0))
+                .column(Column::initial(95.0))
+                .column(Column::initial(95.0))
+                .column(Column::initial(68.0))
+                .column(Column::initial(118.0))
                 .header(26.0, |mut h| {
                     h.col(|ui| { ui.strong("Môn học"); });
                     h.col(|ui| { ui.strong("Nghỉ / Tổng buổi & Ngưỡng 20%"); });
@@ -927,7 +963,7 @@ fn render_detail_body(
                                         theme::progress_bar(
                                             ui,
                                             (row_item.absence_rate as f32) / 20.0,
-                                            175.0,
+                                            145.0,
                                             5.0,
                                             fill,
                                         );

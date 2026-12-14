@@ -153,7 +153,7 @@ fn render_topic_monthly_report(ui: &mut egui::Ui) {
     section_card(ui, "Giữ nguyên 100% bố cục & công thức file mẫu 11 Sheet", |ui| {
         bullet(ui, "Cấu trúc chuẩn: ", "File xuất ra giữ nguyên tuyệt đối bố cục, màu nền, viền, liên kết điều hướng và công thức tự động của cả 11 sheet (TRANG_CHU, DS_SV, DANH_MUC_CV, DS_CBL, DS_GV, DK_SHL, BB_HOP_LOP, TT_THAY_DOI, BC_NGHI_HOC_HOC_PHI, BC_VP_KT, PHAN_ANH).");
         bullet(ui, "Tự động tính Dashboard: ", "Khi mở bằng Microsoft Excel, trang TRANG_CHU tự động tổng hợp Sĩ số, Lượt SV nghỉ học, % Học phí đã nộp, Vi phạm/Khen thưởng và Phản ánh chưa xử lý từ dữ liệu phần mềm đã điền.");
-        bullet(ui, "Ghi chú thêm: ", "Ngoài \"Xuất Báo cáo Tháng\", có thể bấm \"Xuất Excel Kỳ đang lọc\" trong menu Help hoặc Sổ tay khi cần bảng điểm danh riêng của tuần/ngày đang lọc.");
+        bullet(ui, "Ghi chú thêm: ", "Ngoài \"Xuất Báo cáo Tháng\", có thể bấm \"Xuất Excel Kỳ đang lọc\" trong menu Trợ giúp hoặc Sổ tay khi cần bảng điểm danh riêng của tuần/ngày đang lọc.");
     });
 }
 

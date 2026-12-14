@@ -2,7 +2,7 @@
 set -euo pipefail
 
 APP_NAME="HactechGVCN"
-VERSION="3.0.0"
+VERSION="3.0.1"
 UNIVERSAL="${UNIVERSAL:-1}"
 
 echo "=== Building $APP_NAME v$VERSION for macOS (UNIVERSAL=$UNIVERSAL) ==="
