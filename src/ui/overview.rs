@@ -172,6 +172,7 @@ pub fn render_overview(
     ui.columns(4, |cols| {
         // Thẻ 1: Chuyên cần cả lớp + mini 4 tuần
         theme::card_frame().show(&mut cols[0], |ui| {
+            ui.set_width(ui.available_width());
             ui.set_min_height(116.0);
             let weeks = &data.temporal.weekly_trend;
             let start = weeks.len().saturating_sub(4);
@@ -241,6 +242,7 @@ pub fn render_overview(
 
         // Thẻ 2: Học tập & Điểm số cả lớp + phổ điểm 4 mức
         theme::card_frame().show(&mut cols[1], |ui| {
+            ui.set_width(ui.available_width());
             ui.set_min_height(116.0);
             ui.label(RichText::new("HỌC TẬP & ĐIỂM SỐ").size(11.0).strong().color(TEXT_MUTED));
             ui.add_space(4.0);
@@ -288,6 +290,7 @@ pub fn render_overview(
 
         // Thẻ 3: Học phí Tháng
         theme::card_frame().show(&mut cols[2], |ui| {
+            ui.set_width(ui.available_width());
             ui.set_min_height(116.0);
             ui.horizontal(|ui| {
                 ui.label(
@@ -338,6 +341,7 @@ pub fn render_overview(
 
         // Thẻ 4: Mức độ cần quan tâm (bấm để nhảy qua lọc Hồ sơ 360°)
         theme::card_frame().show(&mut cols[3], |ui| {
+            ui.set_width(ui.available_width());
             ui.set_min_height(116.0);
             ui.label(RichText::new("MỨC ĐỘ CẦN QUAN TÂM").size(11.0).strong().color(TEXT_MUTED));
             ui.add_space(4.0);
@@ -375,196 +379,212 @@ pub fn render_overview(
         ui.spacing_mut().item_spacing.x = 12.0;
 
         // Trái: Bảng Tổng quan theo từng Môn học
-        theme::card_frame().show(ui, |ui| {
-            ui.set_width(left_w - 24.0);
-            ui.set_min_height(250.0);
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(format!("Tổng quan theo từng Môn học ({} môn)", data.subjects.len()))
+        let left_outer = ui.allocate_ui_with_layout(
+            Vec2::new(left_w, 0.0),
+            egui::Layout::top_down(egui::Align::LEFT),
+            |ui| {
+                theme::card_frame().show(ui, |ui| {
+                    ui.set_width((left_w - 26.0).max(240.0));
+                    ui.set_min_height(250.0);
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(format!("Tổng quan theo từng Môn học ({} môn)", data.subjects.len()))
+                                .size(14.5)
+                                .strong()
+                                .color(BRAND),
+                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.label(
+                                RichText::new("Ngưỡng cấm thi: ≥20% buổi học")
+                                    .size(11.0)
+                                    .color(TEXT_MUTED),
+                            );
+                        });
+                    });
+                    ui.add_space(6.0);
+
+                    if data.subjects.is_empty() {
+                        ui.label(RichText::new("Chưa có dữ liệu môn học.").color(TEXT_MUTED));
+                    } else {
+                        TableBuilder::new(ui)
+                            .id_salt("overview_subjects_tbl")
+                            .striped(true)
+                            .max_scroll_height(215.0)
+                            .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
+                            .column(Column::remainder().at_least(140.0))
+                            .column(Column::initial(120.0))
+                            .column(Column::initial(72.0))
+                            .column(Column::initial(62.0))
+                            .column(Column::initial(55.0))
+                            .header(24.0, |mut h| {
+                                h.col(|ui| { ui.strong("Môn học"); });
+                                h.col(|ui| { ui.strong("Chuyên cần lớp"); });
+                                h.col(|ui| { ui.strong("Cấm thi"); });
+                                h.col(|ui| { ui.strong("ĐTB môn"); });
+                                h.col(|ui| { ui.strong("< 5.0"); });
+                            })
+                            .body(|mut body| {
+                                for sub in &data.subjects {
+                                    body.row(30.0, |mut row| {
+                                        row.col(|ui| {
+                                            ui.label(RichText::new(&sub.subject_name).strong().size(12.0));
+                                        });
+                                        row.col(|ui| {
+                                            let fill = if sub.class_attendance_rate >= 90.0 {
+                                                SUCCESS
+                                            } else if sub.class_attendance_rate >= 80.0 {
+                                                WARN
+                                            } else {
+                                                DANGER
+                                            };
+                                            ui.horizontal(|ui| {
+                                                theme::progress_bar(
+                                                    ui,
+                                                    (sub.class_attendance_rate as f32) / 100.0,
+                                                    62.0,
+                                                    6.0,
+                                                    fill,
+                                                );
+                                                ui.label(
+                                                    RichText::new(format!("{:.1}%", sub.class_attendance_rate))
+                                                        .size(11.5)
+                                                        .strong()
+                                                        .color(fill),
+                                                );
+                                            });
+                                        });
+                                        row.col(|ui| {
+                                            let (fg, bg) = if sub.ban_risk_count > 0 {
+                                                (DANGER, DANGER_BG)
+                                            } else {
+                                                (SUCCESS, SUCCESS_BG)
+                                            };
+                                            theme::badge(ui, &format!("{} SV", sub.ban_risk_count), fg, bg);
+                                        });
+                                        row.col(|ui| {
+                                            let sc = sub.avg_final.or(sub.avg_midterm);
+                                            ui.label(
+                                                sc.map(|v| format!("{:.1}", v))
+                                                    .unwrap_or_else(|| "—".to_string()),
+                                            );
+                                        });
+                                        row.col(|ui| {
+                                            ui.label(
+                                                RichText::new(format!("{} SV", sub.fail_count))
+                                                    .color(if sub.fail_count > 0 { DANGER } else { TEXT_MUTED }),
+                                            );
+                                        });
+                                    });
+                                }
+                            });
+                    }
+                });
+            },
+        );
+
+        // Phải: Việc cần xử lý hôm nay & Đề xuất Khen thưởng
+        let right_outer = ui.allocate_ui_with_layout(
+            Vec2::new(right_w, 0.0),
+            egui::Layout::top_down(egui::Align::LEFT),
+            |ui| {
+                theme::card_frame().show(ui, |ui| {
+                    ui.set_width((right_w - 26.0).max(200.0));
+                    ui.set_min_height(250.0);
+                    ui.label(
+                        RichText::new(format!(
+                            "Việc cần xử lý hôm nay & Khen thưởng ({} việc)",
+                            data.inbox.len()
+                        ))
                         .size(14.5)
                         .strong()
                         .color(BRAND),
-                );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(
-                        RichText::new("Ngưỡng cấm thi: ≥20% buổi học")
-                            .size(11.0)
-                            .color(TEXT_MUTED),
                     );
-                });
-            });
-            ui.add_space(6.0);
+                    ui.add_space(6.0);
 
-            if data.subjects.is_empty() {
-                ui.label(RichText::new("Chưa có dữ liệu môn học.").color(TEXT_MUTED));
-            } else {
-                TableBuilder::new(ui)
-                    .id_salt("overview_subjects_tbl")
-                    .striped(true)
-                    .max_scroll_height(215.0)
-                    .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
-                    .column(Column::remainder().at_least(150.0))
-                    .column(Column::initial(130.0))
-                    .column(Column::initial(85.0))
-                    .column(Column::initial(65.0))
-                    .column(Column::initial(65.0))
-                    .header(24.0, |mut h| {
-                        h.col(|ui| { ui.strong("Môn học"); });
-                        h.col(|ui| { ui.strong("Chuyên cần lớp"); });
-                        h.col(|ui| { ui.strong("Cấm thi"); });
-                        h.col(|ui| { ui.strong("ĐTB môn"); });
-                        h.col(|ui| { ui.strong("< 5.0"); });
-                    })
-                    .body(|mut body| {
-                        for sub in &data.subjects {
-                            body.row(30.0, |mut row| {
-                                row.col(|ui| {
-                                    ui.label(RichText::new(&sub.subject_name).strong().size(12.0));
-                                });
-                                row.col(|ui| {
-                                    let fill = if sub.class_attendance_rate >= 90.0 {
-                                        SUCCESS
-                                    } else if sub.class_attendance_rate >= 80.0 {
-                                        WARN
-                                    } else {
-                                        DANGER
+                    ScrollArea::vertical()
+                        .id_salt("overview_inbox_v3")
+                        .max_height(212.0)
+                        .show(ui, |ui| {
+                            if data.inbox.is_empty() {
+                                ui.label(
+                                    RichText::new("Tốt lắm! Hôm nay chưa có trường hợp khẩn cấp nào.")
+                                        .color(SUCCESS),
+                                );
+                            } else {
+                                for item in &data.inbox {
+                                    let (fg, bg) = match item.severity.as_str() {
+                                        "critical" => (DANGER, DANGER_BG),
+                                        "warning" => (WARN, WARN_BG),
+                                        _ => (INFO, INFO_BG),
                                     };
-                                    ui.horizontal(|ui| {
-                                        theme::progress_bar(
-                                            ui,
-                                            (sub.class_attendance_rate as f32) / 100.0,
-                                            68.0,
-                                            6.0,
-                                            fill,
-                                        );
-                                        ui.label(
-                                            RichText::new(format!("{:.1}%", sub.class_attendance_rate))
-                                                .size(11.5)
-                                                .strong()
-                                                .color(fill),
-                                        );
-                                    });
-                                });
-                                row.col(|ui| {
-                                    let (fg, bg) = if sub.ban_risk_count > 0 {
-                                        (DANGER, DANGER_BG)
-                                    } else {
-                                        (SUCCESS, SUCCESS_BG)
-                                    };
-                                    theme::badge(ui, &format!("{} SV", sub.ban_risk_count), fg, bg);
-                                });
-                                row.col(|ui| {
-                                    let sc = sub.avg_final.or(sub.avg_midterm);
-                                    ui.label(
-                                        sc.map(|v| format!("{:.1}", v))
-                                            .unwrap_or_else(|| "—".to_string()),
-                                    );
-                                });
-                                row.col(|ui| {
-                                    ui.label(
-                                        RichText::new(format!("{} SV", sub.fail_count))
-                                            .color(if sub.fail_count > 0 { DANGER } else { TEXT_MUTED }),
-                                    );
-                                });
-                            });
-                        }
-                    });
-            }
-        });
-
-        // Phải: Việc cần xử lý hôm nay & Đề xuất Khen thưởng
-        theme::card_frame().show(ui, |ui| {
-            ui.set_width(right_w - 24.0);
-            ui.set_min_height(250.0);
-            ui.label(
-                RichText::new(format!(
-                    "Việc cần xử lý hôm nay & Khen thưởng ({} việc)",
-                    data.inbox.len()
-                ))
-                .size(14.5)
-                .strong()
-                .color(BRAND),
-            );
-            ui.add_space(6.0);
-
-            ScrollArea::vertical()
-                .id_salt("overview_inbox_v3")
-                .max_height(212.0)
-                .show(ui, |ui| {
-                    if data.inbox.is_empty() {
-                        ui.label(
-                            RichText::new("Tốt lắm! Hôm nay chưa có trường hợp khẩn cấp nào.")
-                                .color(SUCCESS),
-                        );
-                    } else {
-                        for item in &data.inbox {
-                            let (fg, bg) = match item.severity.as_str() {
-                                "critical" => (DANGER, DANGER_BG),
-                                "warning" => (WARN, WARN_BG),
-                                _ => (INFO, INFO_BG),
-                            };
-                            egui::Frame::none()
-                                .fill(bg)
-                                .rounding(Rounding::same(6.0))
-                                .inner_margin(egui::Margin::symmetric(9.0, 6.0))
-                                .show(ui, |ui| {
-                                    ui.horizontal(|ui| {
-                                        ui.vertical(|ui| {
-                                            ui.label(
-                                                RichText::new(&item.title).strong().color(fg).size(12.2),
-                                            );
-                                            ui.label(
-                                                RichText::new(&item.detail).color(TEXT_MAIN).size(11.3),
-                                            );
+                                    egui::Frame::none()
+                                        .fill(bg)
+                                        .rounding(Rounding::same(6.0))
+                                        .inner_margin(egui::Margin::symmetric(9.0, 6.0))
+                                        .show(ui, |ui| {
+                                            ui.horizontal(|ui| {
+                                                ui.vertical(|ui| {
+                                                    ui.label(
+                                                        RichText::new(&item.title).strong().color(fg).size(12.2),
+                                                    );
+                                                    ui.label(
+                                                        RichText::new(&item.detail).color(TEXT_MAIN).size(11.3),
+                                                    );
+                                                });
+                                                if let Some(sid) = item.student_id {
+                                                    ui.with_layout(
+                                                        egui::Layout::right_to_left(egui::Align::Center),
+                                                        |ui| {
+                                                            if ui.small_button("Hồ sơ").clicked() {
+                                                                actions.push(UiAction::OpenInspector(sid, None));
+                                                            }
+                                                        },
+                                                    );
+                                                }
+                                            });
                                         });
-                                        if let Some(sid) = item.student_id {
-                                            ui.with_layout(
-                                                egui::Layout::right_to_left(egui::Align::Center),
-                                                |ui| {
-                                                    if ui.small_button("Hồ sơ").clicked() {
-                                                        actions.push(UiAction::OpenInspector(sid, None));
-                                                    }
-                                                },
-                                            );
-                                        }
-                                    });
-                                });
-                            ui.add_space(4.0);
-                        }
-                    }
+                                    ui.add_space(4.0);
+                                }
+                            }
 
-                    if k.perfect_count > 0 {
-                        egui::Frame::none()
-                            .fill(SUCCESS_BG)
-                            .rounding(Rounding::same(6.0))
-                            .inner_margin(egui::Margin::symmetric(9.0, 6.0))
-                            .show(ui, |ui| {
-                                ui.horizontal(|ui| {
-                                    ui.vertical(|ui| {
-                                        ui.label(
-                                            RichText::new(format!(
-                                                "Đề xuất tuyên dương: {} sinh viên đi học đủ 100%",
-                                                k.perfect_count
-                                            ))
-                                            .strong()
-                                            .color(SUCCESS)
-                                            .size(12.2),
-                                        );
-                                        ui.label(
-                                            RichText::new("Nhắc khen ngợi trước lớp hoặc đưa vào sheet BC_VP_KT cuối tháng.")
-                                                .size(11.3)
-                                                .color(TEXT_MAIN),
-                                        );
+                            if k.perfect_count > 0 {
+                                egui::Frame::none()
+                                    .fill(SUCCESS_BG)
+                                    .rounding(Rounding::same(6.0))
+                                    .inner_margin(egui::Margin::symmetric(9.0, 6.0))
+                                    .show(ui, |ui| {
+                                        ui.horizontal(|ui| {
+                                            ui.vertical(|ui| {
+                                                ui.label(
+                                                    RichText::new(format!(
+                                                        "Đề xuất tuyên dương: {} sinh viên đi học đủ 100%",
+                                                        k.perfect_count
+                                                    ))
+                                                    .strong()
+                                                    .color(SUCCESS)
+                                                    .size(12.2),
+                                                );
+                                                ui.label(
+                                                    RichText::new("Nhắc khen ngợi trước lớp hoặc đưa vào sheet BC_VP_KT cuối tháng.")
+                                                        .size(11.3)
+                                                        .color(TEXT_MAIN),
+                                                );
+                                            });
+                                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                                if ui.small_button("Xem DS").clicked() {
+                                                    actions.push(UiAction::FilterStudents("perfect".to_string()));
+                                                }
+                                            });
+                                        });
                                     });
-                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                        if ui.small_button("Xem DS").clicked() {
-                                            actions.push(UiAction::FilterStudents("perfect".to_string()));
-                                        }
-                                    });
-                                });
-                            });
-                    }
+                            }
+                        });
                 });
+            },
+        );
+        ui.ctx().data_mut(|d| {
+            d.insert_temp(egui::Id::new("overview_row2_left_rect"), left_outer.response.rect);
+            d.insert_temp(egui::Id::new("overview_row2_right_rect"), right_outer.response.rect);
         });
     });
 

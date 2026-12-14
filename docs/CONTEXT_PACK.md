@@ -44,3 +44,4 @@
 - **Phần 3 (`matrix.rs` + `temporal.rs`):** Ma trận kết hợp Chuyên cần & Điểm kèm xem nhanh Bản đồ ngày gần nhất & Cảnh báo nghỉ liên tiếp + tab chi tiết biểu đồ Tuần/Tháng.
 - **Phần 4 (`notebook.rs` + `students_tuition.rs`):** Trung tâm Xuất Báo cáo Tháng 11 sheet kèm Checklist 5 bước + 5 tab Học phí tháng và Sổ tay GVCN (`PHAN_ANH`, `BC_VP_KT`, `BB_HOP_LOP`, `TT_THAY_DOI`).
 - **Tài liệu workflow macOS (`docs/github_workflow_macos.yml`) & `scripts/build_macos.sh`:** Hỗ trợ build macOS Universal Binary (`aarch64-apple-darwin` + `x86_64-apple-darwin`).
+- **Bản vá nóng `v3.0.1`:** Khắc phục triệt để lỗi kế thừa layout ngang khi dùng `egui::Frame::show` trực tiếp trong `ui.horizontal_top` ở `student_360.rs`, `overview.rs`, `matrix.rs` (bọc `Layout::top_down` tường minh), thay thế toàn bộ ký tự Unicode lỗi ô vuông trên Windows (`Help ▾`, `✓`, `⚠`, `★`) và bổ sung 4 unit test kiểm chứng tọa độ ở viewport `1366×768`.

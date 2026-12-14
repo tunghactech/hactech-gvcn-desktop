@@ -71,175 +71,191 @@ pub fn render_matrix_timeline(
         ui.spacing_mut().item_spacing.x = 12.0;
 
         // Trái: Bản đồ chuyên cần các ngày gần nhất
-        theme::card_frame().show(ui, |ui| {
-            ui.set_width(left_w - 24.0);
-            ui.set_min_height(215.0);
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new("Bản đồ chuyên cần theo Ngày gần nhất")
-                        .size(14.0)
-                        .strong()
-                        .color(BRAND),
-                );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.small_button("Xem đầy đủ 60 ngày & Biểu đồ →").clicked() {
-                        *subtab = 1;
-                    }
-                });
-            });
-            ui.add_space(6.0);
-
-            if data.temporal.days.is_empty() {
-                ui.label(RichText::new("Chưa có dữ liệu điểm danh theo ngày.").color(TEXT_MUTED));
-                return;
-            }
-
-            ui.horizontal_wrapped(|ui| {
-                for day in data.temporal.days.iter().take(18) {
-                    let is_sel = selected_day_iso.as_deref() == Some(day.date.as_str());
-                    let (fg, bg) = if day.absent_count >= 5 {
-                        (DANGER, DANGER_BG)
-                    } else if day.absent_count >= 2 {
-                        (WARN, WARN_BG)
-                    } else {
-                        (SUCCESS, SUCCESS_BG)
-                    };
-                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(82.0, 42.0), Sense::click());
-                    ui.painter().rect_filled(rect, Rounding::same(6.0), bg);
-                    ui.painter().rect_stroke(
-                        rect,
-                        Rounding::same(6.0),
-                        Stroke::new(if is_sel { 2.0_f32 } else { 0.8_f32 }, if is_sel { BRAND } else { BORDER }),
-                    );
-                    let short_d: String = day.date_vn.chars().take(5).collect();
-                    ui.painter().text(
-                        rect.min + Vec2::new(6.0, 5.0),
-                        egui::Align2::LEFT_TOP,
-                        format!("{} {}", day.weekday, short_d),
-                        egui::FontId::proportional(11.0),
-                        TEXT_MAIN,
-                    );
-                    ui.painter().text(
-                        rect.min + Vec2::new(6.0, 22.0),
-                        egui::Align2::LEFT_TOP,
-                        format!("{} vắng", day.absent_count),
-                        egui::FontId::proportional(11.5),
-                        fg,
-                    );
-                    if resp.clicked() {
-                        *selected_day_iso = Some(day.date.clone());
-                    }
-                }
-            });
-
-            if let Some(day) = data
-                .temporal
-                .days
-                .iter()
-                .find(|d| Some(d.date.as_str()) == selected_day_iso.as_deref())
-                .or_else(|| data.temporal.days.first())
-            {
-                ui.add_space(6.0);
-                ui.separator();
-                let mut absent_names: Vec<String> = Vec::new();
-                for ln in day.lines.iter().filter(|l| l.status == "absent" || l.status == "excused") {
-                    let entry = format!("{} ({})", ln.student_name, ln.subject_name);
-                    if !absent_names.contains(&entry) {
-                        absent_names.push(entry);
-                    }
-                }
-                if absent_names.is_empty() {
-                    ui.label(
-                        RichText::new(format!("Ngày {} ({}): Cả lớp đi học đầy đủ!", day.date_vn, day.weekday))
-                            .size(12.0)
-                            .color(SUCCESS),
-                    );
-                } else {
-                    ui.label(
-                        RichText::new(format!(
-                            "Ngày {} ({}) — Vắng {} lượt: {}",
-                            day.date_vn,
-                            day.weekday,
-                            day.absent_count,
-                            absent_names.into_iter().take(6).collect::<Vec<_>>().join(", ")
-                        ))
-                        .size(12.0)
-                        .color(TEXT_MAIN),
-                    );
-                }
-            }
-        });
-
-        // Phải: Cảnh báo Nghỉ nhiều ngày liên tiếp
-        theme::card_frame().show(ui, |ui| {
-            ui.set_width(right_w - 24.0);
-            ui.set_min_height(215.0);
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(format!(
-                        "Nghỉ nhiều ngày liên tiếp ({} em)",
-                        data.temporal.streaks.len()
-                    ))
-                    .size(14.0)
-                    .strong()
-                    .color(DANGER),
-                );
-            });
-            ui.add_space(6.0);
-
-            ScrollArea::vertical()
-                .id_salt("matrix_streaks_preview")
-                .max_height(175.0)
-                .show(ui, |ui| {
-                    if data.temporal.streaks.is_empty() {
+        let left_outer = ui.allocate_ui_with_layout(
+            Vec2::new(left_w, 0.0),
+            egui::Layout::top_down(egui::Align::LEFT),
+            |ui| {
+                theme::card_frame().show(ui, |ui| {
+                    ui.set_width((left_w - 26.0).max(240.0));
+                    ui.set_min_height(215.0);
+                    ui.horizontal(|ui| {
                         ui.label(
-                            RichText::new("Không có sinh viên nào nghỉ liền ≥ 2 ngày gần đây.")
-                                .size(12.0)
-                                .color(SUCCESS),
+                            RichText::new("Bản đồ chuyên cần theo Ngày gần nhất")
+                                .size(14.0)
+                                .strong()
+                                .color(BRAND),
                         );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.small_button("Xem đầy đủ 60 ngày & Biểu đồ →").clicked() {
+                                *subtab = 1;
+                            }
+                        });
+                    });
+                    ui.add_space(6.0);
+
+                    if data.temporal.days.is_empty() {
+                        ui.label(RichText::new("Chưa có dữ liệu điểm danh theo ngày.").color(TEXT_MUTED));
                         return;
                     }
-                    for s in &data.temporal.streaks {
-                        let (fg, bg) = if s.streak_days >= 3 {
-                            (DANGER, DANGER_BG)
+
+                    ui.horizontal_wrapped(|ui| {
+                        for day in data.temporal.days.iter().take(18) {
+                            let is_sel = selected_day_iso.as_deref() == Some(day.date.as_str());
+                            let (fg, bg) = if day.absent_count >= 5 {
+                                (DANGER, DANGER_BG)
+                            } else if day.absent_count >= 2 {
+                                (WARN, WARN_BG)
+                            } else {
+                                (SUCCESS, SUCCESS_BG)
+                            };
+                            let (rect, resp) = ui.allocate_exact_size(Vec2::new(82.0, 42.0), Sense::click());
+                            ui.painter().rect_filled(rect, Rounding::same(6.0), bg);
+                            ui.painter().rect_stroke(
+                                rect,
+                                Rounding::same(6.0),
+                                Stroke::new(if is_sel { 2.0_f32 } else { 0.8_f32 }, if is_sel { BRAND } else { BORDER }),
+                            );
+                            let short_d: String = day.date_vn.chars().take(5).collect();
+                            ui.painter().text(
+                                rect.min + Vec2::new(6.0, 5.0),
+                                egui::Align2::LEFT_TOP,
+                                format!("{} {}", day.weekday, short_d),
+                                egui::FontId::proportional(11.0),
+                                TEXT_MAIN,
+                            );
+                            ui.painter().text(
+                                rect.min + Vec2::new(6.0, 22.0),
+                                egui::Align2::LEFT_TOP,
+                                format!("{} vắng", day.absent_count),
+                                egui::FontId::proportional(11.5),
+                                fg,
+                            );
+                            if resp.clicked() {
+                                *selected_day_iso = Some(day.date.clone());
+                            }
+                        }
+                    });
+
+                    if let Some(day) = data
+                        .temporal
+                        .days
+                        .iter()
+                        .find(|d| Some(d.date.as_str()) == selected_day_iso.as_deref())
+                        .or_else(|| data.temporal.days.first())
+                    {
+                        ui.add_space(6.0);
+                        ui.separator();
+                        let mut absent_names: Vec<String> = Vec::new();
+                        for ln in day.lines.iter().filter(|l| l.status == "absent" || l.status == "excused") {
+                            let entry = format!("{} ({})", ln.student_name, ln.subject_name);
+                            if !absent_names.contains(&entry) {
+                                absent_names.push(entry);
+                            }
+                        }
+                        if absent_names.is_empty() {
+                            ui.label(
+                                RichText::new(format!("Ngày {} ({}): Cả lớp đi học đầy đủ!", day.date_vn, day.weekday))
+                                    .size(12.0)
+                                    .color(SUCCESS),
+                            );
                         } else {
-                            (WARN, WARN_BG)
-                        };
-                        egui::Frame::none()
-                            .fill(bg)
-                            .rounding(Rounding::same(6.0))
-                            .inner_margin(egui::Margin::symmetric(8.0, 6.0))
-                            .show(ui, |ui| {
-                                ui.horizontal(|ui| {
-                                    ui.vertical(|ui| {
-                                        ui.label(
-                                            RichText::new(format!(
-                                                "{} ({}) — Nghỉ {} ngày liền",
-                                                s.name, s.code, s.streak_days
-                                            ))
-                                            .size(12.0)
-                                            .strong()
-                                            .color(fg),
-                                        );
-                                        ui.label(
-                                            RichText::new(format!(
-                                                "Gần nhất: {} • Môn: {}",
-                                                s.last_absent_date, s.subjects
-                                            ))
-                                            .size(11.0)
-                                            .color(TEXT_MAIN),
-                                        );
-                                    });
-                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                        if ui.small_button("Hồ sơ").clicked() {
-                                            actions.push(UiAction::OpenInspector(s.student_id, None));
-                                        }
-                                    });
-                                });
-                            });
-                        ui.add_space(4.0);
+                            ui.label(
+                                RichText::new(format!(
+                                    "Ngày {} ({}) — Vắng {} lượt: {}",
+                                    day.date_vn,
+                                    day.weekday,
+                                    day.absent_count,
+                                    absent_names.into_iter().take(6).collect::<Vec<_>>().join(", ")
+                                ))
+                                .size(12.0)
+                                .color(TEXT_MAIN),
+                            );
+                        }
                     }
                 });
+            },
+        );
+
+        // Phải: Cảnh báo Nghỉ nhiều ngày liên tiếp
+        let right_outer = ui.allocate_ui_with_layout(
+            Vec2::new(right_w, 0.0),
+            egui::Layout::top_down(egui::Align::LEFT),
+            |ui| {
+                theme::card_frame().show(ui, |ui| {
+                    ui.set_width((right_w - 26.0).max(200.0));
+                    ui.set_min_height(215.0);
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(format!(
+                                "Nghỉ nhiều ngày liên tiếp ({} em)",
+                                data.temporal.streaks.len()
+                            ))
+                            .size(14.0)
+                            .strong()
+                            .color(DANGER),
+                        );
+                    });
+                    ui.add_space(6.0);
+
+                    ScrollArea::vertical()
+                        .id_salt("matrix_streaks_preview")
+                        .max_height(175.0)
+                        .show(ui, |ui| {
+                            if data.temporal.streaks.is_empty() {
+                                ui.label(
+                                    RichText::new("Không có sinh viên nào nghỉ liền ≥ 2 ngày gần đây.")
+                                        .size(12.0)
+                                        .color(SUCCESS),
+                                );
+                                return;
+                            }
+                            for s in &data.temporal.streaks {
+                                let (fg, bg) = if s.streak_days >= 3 {
+                                    (DANGER, DANGER_BG)
+                                } else {
+                                    (WARN, WARN_BG)
+                                };
+                                egui::Frame::none()
+                                    .fill(bg)
+                                    .rounding(Rounding::same(6.0))
+                                    .inner_margin(egui::Margin::symmetric(8.0, 6.0))
+                                    .show(ui, |ui| {
+                                        ui.horizontal(|ui| {
+                                            ui.vertical(|ui| {
+                                                ui.label(
+                                                    RichText::new(format!(
+                                                        "{} ({}) — Nghỉ {} ngày liền",
+                                                        s.name, s.code, s.streak_days
+                                                    ))
+                                                    .size(12.0)
+                                                    .strong()
+                                                    .color(fg),
+                                                );
+                                                ui.label(
+                                                    RichText::new(format!(
+                                                        "Gần nhất: {} • Môn: {}",
+                                                        s.last_absent_date, s.subjects
+                                                    ))
+                                                    .size(11.0)
+                                                    .color(TEXT_MAIN),
+                                                );
+                                            });
+                                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                                if ui.small_button("Hồ sơ").clicked() {
+                                                    actions.push(UiAction::OpenInspector(s.student_id, None));
+                                                }
+                                            });
+                                        });
+                                    });
+                                ui.add_space(4.0);
+                            }
+                        });
+                });
+            },
+        );
+        ui.ctx().data_mut(|d| {
+            d.insert_temp(egui::Id::new("matrix_row2_left_rect"), left_outer.response.rect);
+            d.insert_temp(egui::Id::new("matrix_row2_right_rect"), right_outer.response.rect);
         });
     });
 }

@@ -452,10 +452,10 @@ impl GvcnApp {
                         self.reload_data();
                     }
 
-                    // Bên phải: Help ▾, Xuất Báo cáo Tháng, Đồng bộ QLGG
+                    // Bên phải: Trợ giúp, Xuất Báo cáo Tháng, Đồng bộ QLGG
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.menu_button(
-                            RichText::new("Help ▾").color(TEXT_MAIN).strong(),
+                            RichText::new("Trợ giúp").color(TEXT_MAIN).strong(),
                             |ui| {
                                 ui.set_min_width(245.0);
                                 if ui.button("Hướng dẫn sử dụng phần mềm (F1)").clicked() {
@@ -736,7 +736,7 @@ impl GvcnApp {
                                     "{} ({}){}",
                                     s.name,
                                     s.school_year,
-                                    if s.is_current { " ★" } else { "" }
+                                    if s.is_current { " (Hiện tại)" } else { "" }
                                 );
                                 ui.selectable_value(&mut self.acc_semester_id, s.id, lbl);
                             }
@@ -1187,23 +1187,21 @@ impl eframe::App for GvcnApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::*;
+    use eframe::App as _;
 
-    #[test]
-    fn test_fullscreen_login_layout_is_centered_and_not_clipped() {
-        let ctx = egui::Context::default();
-        theme::setup_fonts_and_style(&ctx);
-
+    fn make_test_app() -> GvcnApp {
         let db = Arc::new(Database::open_default().expect("open db"));
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .unwrap();
 
-        let mut app = GvcnApp {
+        GvcnApp {
             db,
             rt,
             screen: Screen::Overview,
-            selected_class_id: None,
+            selected_class_id: Some(1),
             date_mode: "month".to_string(),
             selected_month: "2026-12".to_string(),
             overview_search: String::new(),
@@ -1226,7 +1224,7 @@ mod tests {
             show_login_modal: false,
             show_password_plain: false,
             acc_base_url: "https://qlgg.hactech.edu.vn:8443".to_string(),
-            acc_username: String::new(),
+            acc_username: "tungnt".to_string(),
             acc_password: String::new(),
             acc_auth_token: String::new(),
             acc_remember: true,
@@ -1243,7 +1241,413 @@ mod tests {
             update_apply_rx: None,
             show_help_modal: false,
             help_topic: 0,
+        }
+    }
+
+    fn make_test_analytics() -> (ClassFullAnalytics, StudentDetailPayload) {
+        let subjects_names = [
+            "Mạng máy tính",
+            "Lập trình Python cơ bản",
+            "Cấu trúc máy tính",
+            "Tin học",
+            "Tiếng Anh 1",
+            "Giáo dục chính trị",
+        ];
+
+        let mut students = Vec::new();
+        let mut matrix_rows = Vec::new();
+        let mut risk_map = std::collections::HashMap::new();
+        let mut streak_map = std::collections::HashMap::new();
+
+        for i in 1..=31 {
+            let sid = i as i64;
+            let alert = if i <= 18 {
+                "critical"
+            } else if i <= 20 {
+                "warning"
+            } else {
+                "normal"
+            };
+            let abs = if i <= 18 { 12 } else if i <= 20 { 4 } else { 0 };
+            let rate = 100.0 - (abs as f64 / 69.0) * 100.0;
+            let st = StudentRowDto {
+                id: sid,
+                code: format!("CD2660{:02}", i),
+                name: format!("Sinh viên Mẫu {:02}", i),
+                birthday: "11/12/2008".into(),
+                gender: "male".into(),
+                phone: "0378323403".into(),
+                student_email: "sv@hactech.edu.vn".into(),
+                father_name: "Nguyễn Văn Bố".into(),
+                father_phone: "0366017788".into(),
+                father_career: "Tự do".into(),
+                father_zalo_url: "https://zalo.me/0366017788".into(),
+                mother_name: "Nguyễn Thị Mẹ".into(),
+                mother_phone: "0982937785".into(),
+                mother_career: "Nội trợ".into(),
+                mother_zalo_url: "https://zalo.me/0982937785".into(),
+                family_note: "Gia đình phối hợp tốt".into(),
+                address: "Đồng Thái, Ninh Bình".into(),
+                place_of_birth: "Ninh Bình".into(),
+                primary_parent_phone: "0366017788".into(),
+                zalo_url: "https://zalo.me/0366017788".into(),
+                zalo_message: "Tin nhắn mẫu".into(),
+                class_role: if i == 1 { "monitor".into() } else { "student".into() },
+                role_label: if i == 1 { "Lớp trưởng".into() } else { "Sinh viên".into() },
+                study_status: "studying".into(),
+                total_schedules: 69,
+                taught_schedules: 69,
+                absent_semester: abs,
+                excused_semester: 0,
+                late_semester: 0,
+                attendance_rate: rate,
+                present_today: 2,
+                absent_today: if i <= 3 { 1 } else { 0 },
+                present_week: 8,
+                absent_week: if i <= 3 { 2 } else { 0 },
+                present_month: 20,
+                absent_month: abs.min(8),
+                period_absent: abs.min(8),
+                period_excused: 0,
+                period_late: 0,
+                period_present: 20,
+                period_missed_subjects: "Mạng máy tính".into(),
+                missed_subjects_summary: if abs > 0 { "Mạng máy tính".into() } else { String::new() },
+                max_subject_absence_rate: if i <= 18 { 25.0 } else { 0.0 },
+                has_ban_risk: i <= 18,
+                ban_risk_subjects: if i <= 18 { "Mạng máy tính".into() } else { String::new() },
+                tuition_status: if i <= 2 { "unpaid".into() } else { "paid".into() },
+                tuition_label: if i <= 2 { "Chưa nộp".into() } else { "Đã nộp".into() },
+                tuition_reason: if i <= 2 { "Chờ gia hạn".into() } else { String::new() },
+                parent_contacted: true,
+                last_contact_note: String::new(),
+                note: String::new(),
+                alert_level: alert.into(),
+                alert_rank: if i <= 18 { 3 } else { 0 },
+                alert_label: if i <= 18 { "Báo động đỏ".into() } else { "Đi học tốt".into() },
+                scores_summary: "Đạt 6/6 môn".into(),
+                avg_score: 7.2,
+            };
+            risk_map.insert(sid, if i <= 18 { 85 } else { 10 });
+            if i <= 2 {
+                streak_map.insert(sid, 3);
+            }
+            let cells: Vec<MatrixCell> = subjects_names
+                .iter()
+                .map(|sn| MatrixCell {
+                    subject_name: (*sn).into(),
+                    total_schedules: 20,
+                    num_absences: if i <= 18 { 5 } else { 0 },
+                    absence_rate: if i <= 18 { 25.0 } else { 0.0 },
+                    is_ban_risk: i <= 18,
+                    is_near_ban: false,
+                    midterm_score: Some(6.5),
+                    final_score: Some(7.0),
+                    passed: true,
+                })
+                .collect();
+            matrix_rows.push(MatrixStudentRow {
+                student_id: sid,
+                code: st.code.clone(),
+                name: st.name.clone(),
+                alert_level: st.alert_level.clone(),
+                attendance_rate: st.attendance_rate,
+                avg_score: st.avg_score,
+                risk_score: 80,
+                streak_days: if i <= 2 { 3 } else { 0 },
+                cells,
+            });
+            students.push(st);
+        }
+
+        let subjects: Vec<SubjectClassSummary> = subjects_names
+            .iter()
+            .map(|sn| SubjectClassSummary {
+                subject_code: "SUB".into(),
+                subject_name: (*sn).into(),
+                max_schedules: 20,
+                total_absences: 12,
+                class_attendance_rate: 89.5,
+                ban_risk_count: 3,
+                near_ban_count: 2,
+                avg_midterm: Some(6.8),
+                avg_final: Some(7.2),
+                fail_count: 1,
+                dist_lt5: 1,
+                dist_5_69: 10,
+                dist_7_84: 14,
+                dist_85_10: 6,
+                students: Vec::new(),
+            })
+            .collect();
+
+        let first_profile = students[0].clone();
+        let detail = StudentDetailPayload {
+            profile: first_profile,
+            class_name: "QTM 1 K18".into(),
+            identified_number: "037208000001".into(),
+            hometown: "Ninh Bình".into(),
+            high_school: "THPT Yên Mô B".into(),
+            email: "dohainam11122008@gmail.com".into(),
+            periods: PeriodSummary4 {
+                today: PeriodStatBox { present: 2, absent: 1, excused: 0, late: 0, total: 3, rate: 66.7 },
+                week: PeriodStatBox { present: 8, absent: 2, excused: 0, late: 0, total: 10, rate: 80.0 },
+                month: PeriodStatBox { present: 20, absent: 4, excused: 0, late: 0, total: 24, rate: 83.3 },
+                semester: PeriodStatBox { present: 57, absent: 12, excused: 0, late: 0, total: 69, rate: 82.6 },
+            },
+            by_month: Vec::new(),
+            by_week: Vec::new(),
+            subjects_attendance: subjects_names
+                .iter()
+                .map(|sn| SubjectStat {
+                    student_id: 1,
+                    class_id: 1,
+                    semester_id: 1,
+                    subject_code: "SUB".into(),
+                    subject_name: (*sn).into(),
+                    total_schedules: 20,
+                    num_absences: 4,
+                    absence_rate: 20.0,
+                    is_ban_risk: true,
+                })
+                .collect(),
+            scores: subjects_names
+                .iter()
+                .map(|sn| ScoreRowDto {
+                    subject_code: "SUB".into(),
+                    subject_name: (*sn).into(),
+                    midterm_theory_score: Some(6.0),
+                    midterm_practice_score: Some(7.0),
+                    midterm_note: String::new(),
+                    theoretical_score: Some(6.5),
+                    practical_score: Some(7.5),
+                    subject_score: Some(7.0),
+                    has_final_score: true,
+                    passed_theory: true,
+                    passed_practice: true,
+                    num_retesting: 0,
+                    status_label: "Đạt".into(),
+                })
+                .collect(),
+            lines: Vec::new(),
+            tuitions: vec![TuitionRecord {
+                id: 1,
+                class_id: 1,
+                student_id: 1,
+                month_code: "2026-12".into(),
+                status: "unpaid".into(),
+                reason: "Chờ gia hạn".into(),
+                parent_contacted: true,
+                note: String::new(),
+            }],
+            contact_logs: Vec::new(),
+            conducts: Vec::new(),
         };
+
+        let analytics = ClassFullAnalytics {
+            dashboard: DashboardPayload {
+                account: AccountPublicInfo {
+                    has_account: true,
+                    base_url: "https://qlgg.hactech.edu.vn:8443".into(),
+                    username: "tungnt".into(),
+                    remember_password: true,
+                    qlgg_user_id: 1,
+                    full_name: "Nguyễn Thanh Tùng".into(),
+                    role_key: "teacher".into(),
+                    phone: "0912381498".into(),
+                    selected_semester_id: 1,
+                    selected_semester_name: "HK I".into(),
+                    last_sync_at: "14/12/2026 14:46".into(),
+                    last_sync_status: "success".into(),
+                    last_sync_message: "OK".into(),
+                },
+                semesters: Vec::new(),
+                classes: vec![ClassSummaryDto {
+                    id: 1,
+                    name: "QTM 1 K18".into(),
+                    course_name: "K18".into(),
+                    student_count: 31,
+                    critical_count: 18,
+                    warning_count: 2,
+                    is_active: true,
+                }],
+                months_available: vec!["2026-12".into()],
+                selected_month: "2026-12".into(),
+                selected_class: Some(SelectedClassDto {
+                    id: 1,
+                    name: "QTM 1 K18".into(),
+                    short_name: "QTM 1".into(),
+                    course_name: "K18".into(),
+                    academic_year: "2026-2027".into(),
+                    teacher_name: "Nguyễn Thanh Tùng".into(),
+                    teacher_phone: "0912381498".into(),
+                    co_teacher_name: String::new(),
+                    co_teacher_phone: String::new(),
+                    last_sync: "14/12/2026 14:46".into(),
+                }),
+                period: PeriodDto {
+                    date_mode: "month".into(),
+                    date_from: "2026-12-01".into(),
+                    date_to: "2026-12-31".into(),
+                    date_from_vn: "01/12/2026".into(),
+                    date_to_vn: "31/12/2026".into(),
+                    label: "Tháng 12/2026".into(),
+                },
+                kpi: DashboardKpiDto {
+                    student_count: 31,
+                    perfect_count: 11,
+                    notice_count: 0,
+                    warning_count: 2,
+                    critical_count: 18,
+                    period_absent_students: 20,
+                    period_absent_turns: 45,
+                    period_excused_turns: 0,
+                    period_late_turns: 2,
+                    period_warning_count: 20,
+                    tuition_paid_count: 29,
+                    tuition_unpaid_count: 2,
+                    tuition_paid_rate: 93.5,
+                    open_feedback_count: 1,
+                },
+                by_subject: Vec::new(),
+                students,
+                attendance_lines: Vec::new(),
+                contact_logs: Vec::new(),
+                conduct_records: Vec::new(),
+                meeting_records: Vec::new(),
+                info_changes: Vec::new(),
+            },
+            subjects,
+            matrix: MatrixPayload {
+                subjects: subjects_names.iter().map(|s| (*s).to_string()).collect(),
+                subject_totals: vec![20; 6],
+                rows: matrix_rows,
+            },
+            temporal: TemporalPayload {
+                days: vec![DayHeatmapEntry {
+                    date: "2026-12-14".into(),
+                    date_vn: "14/12/2026".into(),
+                    weekday: "T2".into(),
+                    month_code: "2026-12".into(),
+                    absent_count: 3,
+                    excused_count: 0,
+                    late_count: 0,
+                    present_count: 28,
+                    lines: Vec::new(),
+                }],
+                weekly_trend: vec![
+                    ClassTrendPoint { label: "T48".into(), attendance_rate: 88.0, absent_turns: 15, present_turns: 110 },
+                    ClassTrendPoint { label: "T49".into(), attendance_rate: 91.5, absent_turns: 10, present_turns: 115 },
+                ],
+                monthly_trend: Vec::new(),
+                streaks: vec![StreakStudentAlert {
+                    student_id: 1,
+                    code: "CD266001".into(),
+                    name: "Sinh viên Mẫu 01".into(),
+                    streak_days: 3,
+                    last_absent_date: "14/12/2026".into(),
+                    subjects: "Mạng máy tính".into(),
+                }],
+            },
+            inbox: vec![ActionInboxItem {
+                severity: "critical".into(),
+                title: "Cần gọi PH: Sinh viên Mẫu 01".into(),
+                detail: "Nghỉ liền 3 ngày gần đây".into(),
+                student_id: Some(1),
+            }],
+            near_ban_count: 2,
+            class_attendance_rate: 89.5,
+            class_avg_score: 7.2,
+            student_risk_scores: risk_map,
+            student_streaks: streak_map,
+        };
+
+        (analytics, detail)
+    }
+
+    fn run_screen_2_frames(screen: Screen) -> (egui::Context, egui::Rect) {
+        let ctx = egui::Context::default();
+        theme::setup_fonts_and_style(&ctx);
+
+        let (analytics, detail) = make_test_analytics();
+        let mut app = make_test_app();
+        app.is_logged_in = true;
+        app.screen = screen;
+        app.data = Some(analytics);
+        app.student360_state.edit.load_from(&detail.profile);
+        app.inspector_detail = Some(detail);
+
+        let raw_input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                Vec2::new(1366.0, 768.0),
+            )),
+            ..Default::default()
+        };
+
+        for _ in 0..2 {
+            let _ = ctx.run(raw_input.clone(), |ctx| {
+                app.render_top_bar(ctx);
+                app.render_sidebar(ctx);
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::none().fill(BG_APP).inner_margin(Margin::same(12.0)))
+                    .show(ctx, |ui| {
+                        let Some(data_clone) = app.data.clone() else { return; };
+                        let mut actions = Vec::new();
+                        match app.screen {
+                            Screen::Student360 => {
+                                student_360::render_student_360(
+                                    ui,
+                                    &app.db,
+                                    &data_clone,
+                                    app.inspector_detail.as_ref(),
+                                    &app.inspector_focus_subject,
+                                    &mut app.student360_state,
+                                    &mut actions,
+                                );
+                            }
+                            Screen::Overview => overview::render_overview(
+                                ui,
+                                &data_clone,
+                                &mut app.overview_search,
+                                &mut app.overview_filter,
+                                &mut actions,
+                            ),
+                            Screen::MatrixTimeline => matrix::render_matrix_timeline(
+                                ui,
+                                &data_clone,
+                                &mut app.matrix_subtab,
+                                &mut app.temporal_subtab,
+                                &mut app.matrix_search,
+                                &mut app.matrix_mode,
+                                &mut app.matrix_only_risk,
+                                &mut app.selected_day_iso,
+                                &mut actions,
+                            ),
+                            Screen::TuitionNotebook => notebook::render_notebook(
+                                ui,
+                                &app.db,
+                                &data_clone,
+                                &mut app.notebook_subtab,
+                                &mut app.tuition_search,
+                                &mut app.alert_filter,
+                                &mut app.nb_form,
+                                &mut actions,
+                            ),
+                        }
+                    });
+            });
+        }
+        let used = ctx.used_rect();
+        let _fn_ptr: fn(&mut GvcnApp, &Context, &mut eframe::Frame) = GvcnApp::update;
+        (ctx, used)
+    }
+
+    #[test]
+    fn test_fullscreen_login_layout_is_centered_and_not_clipped() {
+        let ctx = egui::Context::default();
+        theme::setup_fonts_and_style(&ctx);
+        let mut app = make_test_app();
 
         let raw_input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
@@ -1253,7 +1657,6 @@ mod tests {
             ..Default::default()
         };
 
-        // Chạy 2 frame để egui hoàn tất tính kích thước Area căn giữa
         let mut final_rect = egui::Rect::NOTHING;
         for _ in 0..2 {
             let _ = ctx.run(raw_input.clone(), |ctx| {
@@ -1268,5 +1671,53 @@ mod tests {
         assert!(final_rect.height() >= 250.0 && final_rect.height() <= 520.0, "Chiều cao card đăng nhập bất thường: {:?}", final_rect);
         assert!(final_rect.min.x > 300.0 && final_rect.max.x < 1080.0, "Card không căn giữa ngang: {:?}", final_rect);
         assert!(final_rect.min.y > 100.0 && final_rect.max.y < 760.0, "Card không căn giữa dọc: {:?}", final_rect);
+    }
+
+    #[test]
+    fn test_v3_student360_layout_vertical_master_and_visible_detail() {
+        let (ctx, used) = run_screen_2_frames(Screen::Student360);
+        let left_r: egui::Rect = ctx.data(|d| d.get_temp(egui::Id::new("stu360_left_rect"))).expect("left_rect");
+        let filter_r: egui::Rect = ctx.data(|d| d.get_temp(egui::Id::new("stu360_filter_rect"))).expect("filter_rect");
+        let c0: egui::Rect = ctx.data(|d| d.get_temp(egui::Id::new("stu360_card_0"))).expect("card0");
+        let c1: egui::Rect = ctx.data(|d| d.get_temp(egui::Id::new("stu360_card_1"))).expect("card1");
+        let detail_r: egui::Rect = ctx.data(|d| d.get_temp(egui::Id::new("stu360_detail_rect"))).expect("detail_rect");
+
+        assert!(left_r.min.x >= 210.0 && left_r.max.x <= 535.0, "Cột trái sai vị trí: {:?}", left_r);
+        assert!(left_r.width() >= 260.0 && left_r.width() <= 310.0, "Chiều rộng cột trái bất thường: {:?}", left_r);
+        assert!(filter_r.height() < 160.0, "Chip lọc bị vỡ dọc quá cao: {:?}", filter_r);
+        assert!(c0.min.y < c1.min.y && (c0.min.x - c1.min.x).abs() < 2.0, "Thẻ SV không xếp dọc: c0={:?} c1={:?}", c0, c1);
+        assert!(detail_r.min.x >= 490.0 && detail_r.min.x <= 555.0, "Cột phải bị đẩy lệch: {:?}", detail_r);
+        assert!(detail_r.width() >= 750.0 && detail_r.max.x <= 1370.0, "Cột phải tràn hoặc hẹp: {:?}", detail_r);
+        assert!(used.max.x <= 1370.0, "Màn hình Student360 tràn ngang: {:?}", used);
+    }
+
+    #[test]
+    fn test_v3_overview_layout_two_columns_not_clipped() {
+        let (ctx, used) = run_screen_2_frames(Screen::Overview);
+        let l: egui::Rect = ctx.data(|d| d.get_temp(egui::Id::new("overview_row2_left_rect"))).expect("ov_left");
+        let r: egui::Rect = ctx.data(|d| d.get_temp(egui::Id::new("overview_row2_right_rect"))).expect("ov_right");
+
+        assert!(l.max.x <= r.min.x, "Hàng 2 Overview đè nhau: l={:?} r={:?}", l, r);
+        assert!(l.height() >= 240.0 && r.height() >= 240.0, "Thẻ Hàng 2 Overview bị xẹp: l={:?} r={:?}", l, r);
+        assert!(r.max.x <= 1370.0, "Thẻ phải Overview tràn màn hình: {:?}", r);
+        assert!(used.max.x <= 1370.0, "Màn hình Overview tràn ngang: {:?}", used);
+    }
+
+    #[test]
+    fn test_v3_matrix_timeline_layout_not_clipped() {
+        let (ctx, used) = run_screen_2_frames(Screen::MatrixTimeline);
+        let l: egui::Rect = ctx.data(|d| d.get_temp(egui::Id::new("matrix_row2_left_rect"))).expect("mx_left");
+        let r: egui::Rect = ctx.data(|d| d.get_temp(egui::Id::new("matrix_row2_right_rect"))).expect("mx_right");
+
+        assert!(l.max.x <= r.min.x, "Hàng dưới Matrix đè nhau: l={:?} r={:?}", l, r);
+        assert!(r.max.x <= 1370.0, "Khung Nghỉ liên tiếp tràn màn hình: {:?}", r);
+        assert!(used.max.x <= 1370.0, "Màn hình Matrix tràn ngang: {:?}", used);
+    }
+
+    #[test]
+    fn test_v3_notebook_layout_not_clipped() {
+        let (_ctx, used) = run_screen_2_frames(Screen::TuitionNotebook);
+        assert!(used.max.x <= 1370.0, "Màn hình Notebook tràn ngang: {:?}", used);
+        assert!(used.height() > 200.0, "Màn hình Notebook quá thấp: {:?}", used);
     }
 }
